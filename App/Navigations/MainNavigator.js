@@ -18,7 +18,11 @@ import { fetchData } from '../Services';
 const Stack = createStackNavigator();
 
 const MainNavigator = () => {
-  const { user, isLoggedIn } = useAuth();
+  const { user, isLoggedIn, isLoading } = useAuth();
+
+  if (isLoading) {
+    return null;
+  }
   // useEffect(() => {
   //   const fetchDataUser = async () => {
   //     const userData = await fetchData(user.userId);

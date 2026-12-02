@@ -2,13 +2,16 @@ import React from 'react';
 import MainNavigator from './App/Navigations/MainNavigator';
 import { StyleSheet, View } from 'react-native';
 import { AuthProvider } from './App/Context/AuthContext';
+import { ThemeProvider } from './App/Context/ThemeContext';
 
 const App = () => {
   return (
     <AuthProvider>
-      <View style={styles.container}>
-        <MainNavigator />
-      </View>
+      <ThemeProvider>
+        <View style={styles.container}>
+          <MainNavigator />
+        </View>
+      </ThemeProvider>
     </AuthProvider>
   );
 };

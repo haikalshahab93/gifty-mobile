@@ -10,8 +10,8 @@ export default function CollaboratorScreen() {
   useEffect(() => {
     const fetchUsers = async () => {
       try {
-        const users = await getAllUser();
-        setUserList(users.data);
+        const users = await getAllUser('');
+        setUserList(users && users.data ? users.data : []);
       } catch (error) {
         console.error('Failed to fetch users:', error);
       }
@@ -44,7 +44,7 @@ export default function CollaboratorScreen() {
       </TouchableOpacity>
       <ScrollView style={styles.scrollView}>
         {userList.map((user, index) => (
-          <TouchableOpacity key={index} onPress={() => handleAddCollaborator(user.username)}>
+          <TouchableOpacity key={index} onPress={() => setNewCollaborator(user.username)}>
             <Text>{user.username}</Text>
           </TouchableOpacity>
         ))}

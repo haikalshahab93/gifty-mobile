@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity } from 'react-native';
 import { loginUser } from '../Services'
 import { useNavigation } from '@react-navigation/native'; // Import useNavigation hook
-import { useAuth } from '../Context/AuthContext';
+import { useAuth } from '../Context/AuthContext'
+import { useTheme } from '../Context/ThemeContext';
 
 export default function SignIn() {
   const [name, setName] = useState('');
@@ -11,32 +12,34 @@ export default function SignIn() {
   const [rememberPassword, setRememberPassword] = useState(false);
   const navigation = useNavigation(); // Initialize navigation
   const { setIsLoggedIn, setloading, setUser } = useAuth()
+  const { isDark, theme } = useTheme();
 
   const handleSignIn = async () => {
-    if (email, password != '') {
-      const response = await loginUser(email, password, setloading,setUser);
-      if (response.success) {
-        setIsLoggedIn(true)
-      } else {  
-        console.log(response.message)
+    if (email.trim() !== '' && password.trim() !== '') {
+      const response = await loginUser(email, password, setloading, setUser);
+      if (response && response.success) {
+        setIsLoggedIn(true);
+      } else {
+        console.log(response && response.message);
       }
-    }else{
-      console.log('login kosong')
+    } else {
+      console.log('login kosong');
     }
-
-  }
+  };
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Sign In</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.title, { color: theme.primary }]}>Sign In</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Email"
+        placeholderTextColor={theme.subtitle}
         value={email}
         onChangeText={text => setEmail(text)}
       />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Password"
+        placeholderTextColor={theme.subtitle}
         secureTextEntry
         value={password}
         onChangeText={text => setPassword(text)}
@@ -52,12 +55,12 @@ export default function SignIn() {
             <Text style={styles.checkboxText}>☐</Text>
           )}
         </TouchableOpacity>
-        <Text style={styles.rememberText}>Remember Password</Text>
+        <Text style={[styles.rememberText, { color: theme.subtitle }]}>Remember Password</Text>
       </View>
-      <TouchableOpacity style={styles.button} onPress={handleSignIn}>
+      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleSignIn}>
         <Text style={styles.buttonText}>Sign In</Text>
       </TouchableOpacity>
-      <Text style={styles.signUpText} onPress={() => navigation.navigate('Scrool')}>
+      <Text style={[styles.signUpText, { color: theme.primary }]} onPress={() => navigation.navigate('Scrool')}>
         Don't have an account yet? Sign Up
       </Text>
 

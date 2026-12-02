@@ -1,115 +1,186 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  addDoc,
+  setDoc,
+  updateDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, getFirebaseAuth } from '../Config/firebase';
 
+const getCurrentUid = async () => {
+  const auth = getFirebaseAuth();
+  const current = auth && auth.currentUser;
+  if (current && current.uid) return current.uid;
+  return await AsyncStorage.getItem('userToken');
+};
 
-const API_URL = "http://192.168.1.10:3000/"
-
+const toUserObject = (uid, data) => ({ userId: uid, id: uid, ...data });
 
 export const fetchData = async (userId) => {
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.get(`${API_URL}api/user/get/${userId}`, {
-      headers: {
-        'Authorization': `Bearer ${userToken}`,
-      },
-    });
-    return response.data
+    const uid = userId || (await getCurrentUid());
+    if (!uid) return null;
+    const snap = await getDoc(doc(db, 'users', uid));
+    return snap.exists() ? toUserObject(uid, snap.data()) : null;
   } catch (error) {
     console.error('Error fetching user data:', error);
-  } finally {
+    return null;
   }
 };
 
 export const registerUser = async (name, email, password, setloading) => {
   setloading(true);
   try {
-    const response = await axios.post(`${API_URL}api/auth/register`, {name,email,password});
-    const data = response.data;
-    console.log(data)
-    await AsyncStorage.setItem('users', JSON.stringify(data));
-    setloading(false)
-    return data;
+    const auth = getFirebaseAuth();
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    const uid = credential.user.uid;
+    const userData = {
+      name,
+      email,
+      username: '',
+      hasSetUsername: false,
+      hasSetPayment: false,
+      createdAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'users', uid), userData);
+    await AsyncStorage.setItem('users', JSON.stringify({ userId: uid, ...userData }));
+    setloading(false);
+    return { success: true, data: { userId: uid, ...userData } };
   } catch (error) {
     console.error('Failed to register user:', error);
-    return { success: false, message: 'Failed to register user' };
+    setloading(false);
+    return { success: false, message: error.message || 'Failed to register user' };
   }
 };
 
-export const loginUser = async (email, password, setloading,setUser) => {
+export const loginUser = async (email, password, setloading, setUser) => {
   setloading(true);
   try {
-    const response = await axios.post(`${API_URL}api/auth/login`, { email, password });
-    const data = response.data;
-    if (response.status === 200) {
-      if (data && data.data.token) {
-        await AsyncStorage.setItem('userToken', data.data.token);
-        setUser(response.data.data)
-      }
+    const auth = getFirebaseAuth();
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const uid = credential.user.uid;
+    const snap = await getDoc(doc(db, 'users', uid));
+    let userData;
+    if (snap.exists()) {
+      userData = toUserObject(uid, snap.data());
+    } else {
+      userData = {
+        userId: uid,
+        id: uid,
+        name: credential.user.displayName || '',
+        email,
+        username: '',
+        hasSetUsername: false,
+        hasSetPayment: false,
+      };
+      await setDoc(doc(db, 'users', uid), {
+        name: userData.name,
+        email,
+        username: '',
+        hasSetUsername: false,
+        hasSetPayment: false,
+        createdAt: serverTimestamp(),
+      });
     }
+    await AsyncStorage.setItem('userToken', uid);
+    await AsyncStorage.setItem('userData', JSON.stringify(userData));
+    setUser(userData);
     setloading(false);
     return { success: true, message: 'Login successfully' };
   } catch (error) {
+    console.error('Failed to login user:', error);
     setloading(false);
-    return { success: false, message: 'Failed to login user' };
+    return { success: false, message: error.message || 'Failed to login user' };
   }
 };
-
 
 export const updateUsernameInDatabase = async (username, setloading, setUser) => {
   setloading(true);
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.put(`${API_URL}api/user/set-username`, { username: username }, {
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${userToken}`,
-      },
-    });
-    if (response.status !== 200) {
-      throw new Error('Failed to update username in database');
+    const uid = await getCurrentUid();
+    if (!uid) throw new Error('Not authenticated');
+    const cleanUsername = username.trim().toLowerCase();
+    const existing = await getDocs(
+      query(collection(db, 'users'), where('username', '==', cleanUsername), limit(1))
+    );
+    if (!existing.empty && existing.docs[0].id !== uid) {
+      throw new Error('Username already taken');
     }
-    // Update hasSetUsername from database
-    setUser(prevUser => ({ ...prevUser, hasSetUsername: true }));
-    // Set loading state to false after successful update
+    await updateDoc(doc(db, 'users', uid), {
+      username: cleanUsername,
+      hasSetUsername: true,
+    });
+    setUser(prevUser => {
+      const updated = { ...prevUser, hasSetUsername: true, username: cleanUsername };
+      AsyncStorage.setItem('userData', JSON.stringify(updated));
+      return updated;
+    });
     setloading(false);
     return { success: true, message: 'Username updated successfully' };
   } catch (error) {
     console.error('Error updating username in database:', error);
     setloading(false);
-    throw new Error('Failed to update username in database');
+    return { success: false, message: error.message || 'Failed to update username in database' };
   }
 };
 
-export const updatePaymentInDatabase = async (paymentMethod, accountHolder, accountNumber, setloading,setUser) => {
+export const updatePaymentInDatabase = async (paymentMethod, accountHolder, accountNumber, setloading, setUser) => {
   setloading(true);
-  console.log(paymentMethod, accountHolder, accountNumber);
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.post(`${API_URL}api/user/payment-info`,{ paymentMethod: paymentMethod, accountHolder: accountHolder, accountNumber: accountNumber }, {
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${userToken}`,
-      },
+    const uid = await getCurrentUid();
+    if (!uid) throw new Error('Not authenticated');
+    await updateDoc(doc(db, 'users', uid), {
+      paymentMethod,
+      accountHolder,
+      accountNumber,
+      hasSetPayment: true,
     });
-    if (response.status !== 200) {
-      throw new Error('Failed to update payment in database');
-    }
-    setUser(payment => ({ ...payment, hasSetPayment:true }));
+    setUser(prevUser => {
+      const updated = {
+        ...prevUser,
+        hasSetPayment: true,
+        paymentMethod,
+        accountHolder,
+        accountNumber,
+      };
+      AsyncStorage.setItem('userData', JSON.stringify(updated));
+      return updated;
+    });
     setloading(false);
-    return {success: true,message: 'Payment updated successfully'};
+    return { success: true, message: 'Payment updated successfully' };
   } catch (error) {
     console.error('Error updating payment in database:', error);
     setloading(false);
-    throw new Error('Failed to update payment in database');
+    return { success: false, message: error.message || 'Failed to update payment in database' };
   }
 };
 
 export const logoutUser = async (setIsLoggedIn, setloading, setUser) => {
   try {
+    await signOut(getFirebaseAuth());
+  } catch (error) {
+    console.error('Failed to sign out from Firebase:', error);
+  }
+  try {
     await AsyncStorage.removeItem('userToken');
-    setUser({})
-    setIsLoggedIn(false)
-    setloading(false)
+    await AsyncStorage.removeItem('userData');
+    setUser({});
+    setIsLoggedIn(false);
+    setloading(false);
     return { success: true, message: 'Logout berhasil' };
   } catch (error) {
     console.error('Gagal logout:', error);
@@ -117,19 +188,25 @@ export const logoutUser = async (setIsLoggedIn, setloading, setUser) => {
   }
 };
 
-
 export const getAllUser = async (text) => {
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.get(`${API_URL}api/user/get`,{
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
-      params: {
-        text: text
-      }
-    });
-    return response.data;
+    const usersRef = collection(db, 'users');
+    const t = (text || '').trim().toLowerCase();
+    let snap;
+    if (!t) {
+      snap = await getDocs(query(usersRef, limit(20)));
+    } else {
+      snap = await getDocs(
+        query(
+          usersRef,
+          where('username', '>=', t),
+          where('username', '<=', t + '\uf8ff'),
+          limit(20)
+        )
+      );
+    }
+    const data = snap.docs.map(d => ({ id: d.id, userId: d.id, ...d.data() }));
+    return { data };
   } catch (error) {
     console.error('Failed to fetch users:', error);
     throw new Error('Failed to fetch users');
@@ -138,106 +215,106 @@ export const getAllUser = async (text) => {
 
 export const checkLoginStatus = async () => {
   try {
+    const auth = getFirebaseAuth();
+    if (auth && auth.currentUser) return true;
     const userToken = await AsyncStorage.getItem('userToken');
     return userToken !== null;
   } catch (error) {
     console.error('Error checking login status:', error);
     return false;
   }
-}
+};
 
 export const fetchWishlist = async () => {
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.get(`${API_URL}api/wishlist`, {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
+    const uid = await getCurrentUid();
+    if (!uid) return { data: [] };
+    const wishlistsRef = collection(db, 'wishlists');
+    const ownSnap = await getDocs(query(wishlistsRef, where('ownerId', '==', uid)));
+    const collabSnap = await getDocs(
+      query(wishlistsRef, where('collaborators', 'array-contains', uid))
+    );
+    const byId = new Map();
+    [...ownSnap.docs, ...collabSnap.docs].forEach(d => {
+      byId.set(d.id, { id: d.id, ...d.data() });
     });
-    return response.data;
+    return { data: Array.from(byId.values()) };
   } catch (error) {
     console.error('Failed to fetch wishlist:', error);
     throw new Error('Failed to fetch wishlist');
   }
 };
 
-
-export const createWishlist = async (title, date, description, type, addCollaborators) => {
+export const createWishlist = async (title, date, description, type, addCollaborators, category, privacy) => {
   try {
-    console.log(addCollaborators)
-    const userToken = await AsyncStorage.getItem('userToken');
-    // http://localhost:3000/api/wishlist/create-with-collaborators
-    const response = await axios.post(`${API_URL}api/wishlist/create-with-collaborators`, {
+    const uid = await getCurrentUid();
+    if (!uid) throw new Error('Not authenticated');
+    const docRef = await addDoc(collection(db, 'wishlists'), {
+      ownerId: uid,
       title,
       eventDate: date,
-      description,
-      type,
-      collaborators: addCollaborators,
-    }, {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
+      description: description || '',
+      type: type || 'PERSONAL',
+      collaborators: addCollaborators || [],
+      category: category || '',
+      privacy: privacy || 'private',
+      createdAt: serverTimestamp(),
     });
-    console.log(response)
-    return response.data;
+    return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create wishlist:', error);
     throw new Error('Failed to create wishlist');
   }
 };
 
-
-export const createItemWishlist = async (productLink, itemName, price, detail, wishlistId) => {
-
+export const createItemWishlist = async (productLink, itemName, price, detail, wishlistId, targetPrice) => {
   const numericPrice = parseFloat(price);
-  console.log(itemName, detail, numericPrice, productLink, wishlistId)
+  const numericTarget = targetPrice ? parseFloat(targetPrice) : null;
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.post(`${API_URL}api/wishlist-item/${wishlistId}`, {
+    const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'items'), {
       name: itemName,
-      details: detail,
+      details: detail || '',
       price: numericPrice,
-      link: productLink,
-    }, {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
+      targetPrice: numericTarget,
+      link: productLink || '',
+      claimedBy: null,
+      createdAt: serverTimestamp(),
     });
-    console.log(response)
-    return response.data;
+    return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create item wishlist:', error);
     throw new Error('Failed to create item wishlist');
   }
 };
 
-
 export const getAllItemWishlist = async (wishlistId) => {
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.get(`${API_URL}api/wishlist-item/${wishlistId}`, {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
-    });
-    console.log(response)
-    return response.data;
+    const snap = await getDocs(
+      query(collection(db, 'wishlists', wishlistId, 'items'), orderBy('createdAt', 'desc'))
+    );
+    return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
   } catch (error) {
-    console.error('Failed to get all items from wishlist:', error);
-    throw new Error('Failed to get all items from wishlist');
+    try {
+      const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'items'));
+      return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+    } catch (fallbackError) {
+      console.error('Failed to get all items from wishlist:', fallbackError);
+      throw new Error('Failed to get all items from wishlist');
+    }
   }
 };
 
-
 export const deleteWishlist = async (wishlistId) => {
   try {
-    const userToken = await AsyncStorage.getItem('userToken');
-    const response = await axios.delete(`${API_URL}api/wishlist/${wishlistId}`, {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
-    });
-    return response.data;
+    const batch = writeBatch(db);
+    const subcollections = ['items', 'comments', 'polls'];
+    for (const name of subcollections) {
+      const snap = await getDocs(collection(db, 'wishlists', wishlistId, name));
+      snap.docs.forEach(d => batch.delete(d.ref));
+    }
+    batch.delete(doc(db, 'wishlists', wishlistId));
+    await batch.commit();
+    return { success: true };
   } catch (error) {
     console.error('Failed to delete wishlist:', error);
     throw new Error('Failed to delete wishlist');
@@ -246,12 +323,54 @@ export const deleteWishlist = async (wishlistId) => {
 
 export const createPoll = async (wishlistId, title, options) => {
   try {
-    const response = await axios.post(`${API_URL}/api/poll/createPoll/${wishlistId}`, {
+    const uid = await getCurrentUid();
+    const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'polls'), {
       title,
-      optionIds: options,
+      options: options || [],
+      createdBy: uid,
+      createdAt: serverTimestamp(),
     });
-    return response.data;
+    return { success: true, data: { id: docRef.id } };
   } catch (error) {
-    throw new Error('Failed to create poll:', error);
+    console.error('Failed to create poll:', error);
+    throw new Error('Failed to create poll: ' + error.message);
+  }
+};
+
+export const claimItem = async (wishlistId, itemId, claimedBy) => {
+  try {
+    const uid = claimedBy || (await getCurrentUid());
+    await updateDoc(doc(db, 'wishlists', wishlistId, 'items', itemId), {
+      claimedBy: uid || null,
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to claim item:', error);
+    throw new Error('Failed to claim item');
+  }
+};
+
+export const addComment = async (wishlistId, text) => {
+  try {
+    const uid = await getCurrentUid();
+    const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'comments'), {
+      text,
+      userId: uid,
+      createdAt: serverTimestamp(),
+    });
+    return { success: true, data: { id: docRef.id } };
+  } catch (error) {
+    console.error('Failed to add comment:', error);
+    throw new Error('Failed to add comment');
+  }
+};
+
+export const getComments = async (wishlistId) => {
+  try {
+    const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'comments'));
+    return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+  } catch (error) {
+    console.error('Failed to get comments:', error);
+    return { data: [] };
   }
 };

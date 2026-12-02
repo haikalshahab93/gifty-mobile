@@ -2,21 +2,27 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, Image } from 'react-native';
 import { useAuth } from '../Context/AuthContext';
 import { useNavigation } from '@react-navigation/native'; // Import useNavigation hook
-import { updateUsernameInDatabase} from '../Services'
+import { updateUsernameInDatabase, logoutUser } from '../Services'
+import { useTheme } from '../Context/ThemeContext';
 
 export default function SetupProfileScreen() {
   const [username, setUsername] = useState('');
   const {setloading,user,setUser,setIsLoggedIn} = useAuth()  
   const navigation = useNavigation(); // Initialize navigation
+  const { isDark, theme } = useTheme();
 
   const handleNext = async () => {
-    const response = await updateUsernameInDatabase(username,setloading,setUser);
-    if (response && response.success && user.hasSetUsername) {
-      console.log(response.message)
-    }else{
-      console.log(response.message);
+    if (username.trim() === '') {
+      console.log('username kosong');
+      return;
     }
-
+    const response = await updateUsernameInDatabase(username, setloading, setUser);
+    if (response && response.success) {
+      console.log(response.message);
+      navigation.navigate('SetupPayment');
+    } else {
+      console.log(response && response.message);
+    }
   };
 
   const handleLogout = async () => {
@@ -28,22 +34,23 @@ export default function SetupProfileScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Let’s setup your profile</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.title, { color: theme.text }]}>Let’s setup your profile</Text>
       <Image
         source={require('./../../assets/images/coin.jpg')}
         style={[styles.image,styles.circularImage]}
       />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Username"
+        placeholderTextColor={theme.subtitle}
         value={username}
         onChangeText={text => setUsername(text)}
       />
-      <TouchableOpacity style={styles.button} onPress={handleNext}>
+      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleNext}>
         <Text style={styles.buttonText}>Next</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={styles.button} onPress={handleLogout}>
+      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleLogout}>
         <Text style={styles.buttonText}>Logout</Text>
       </TouchableOpacity>
     </View>
@@ -68,7 +75,7 @@ const styles = StyleSheet.create({
   },
   circularImage: {
     width: 100, 
-    height: 100,
+    height: 100, 
     borderRadius: 50, 
     overflow: 'hidden', 
   },
@@ -88,6 +95,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 5,
+    marginBottom: 12,
   },
   buttonText: {
     color: '#fff',

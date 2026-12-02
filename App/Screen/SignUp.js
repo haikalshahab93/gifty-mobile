@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity } from 'react-native';
 import {registerUser} from '../Services'
 import { useNavigation } from '@react-navigation/native'; // Import useNavigation hook
-import { useAuth } from '../Context/AuthContext';
+import { useAuth } from '../Context/AuthContext'
+import { useTheme } from '../Context/ThemeContext';
 
 export default function SignUp() {
 
@@ -12,6 +13,7 @@ export default function SignUp() {
   const [rememberPassword, setRememberPassword] = useState(false);
   const {setloading} = useAuth()
   const navigation = useNavigation(); // Initialize navigation
+  const { isDark, theme } = useTheme();
 
     const handleSignUp = async () => {
       console.log('da')
@@ -24,23 +26,26 @@ export default function SignUp() {
     };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Sign Up</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.title, { color: theme.text }]}>Sign Up</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Name"
+        placeholderTextColor={theme.subtitle}
         value={name}
         onChangeText={text => setName(text)}
       />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Email"
+        placeholderTextColor={theme.subtitle}
         value={email}
         onChangeText={text => setEmail(text)}
       />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
         placeholder="Password"
+        placeholderTextColor={theme.subtitle}
         secureTextEntry
         value={password}
         onChangeText={text => setPassword(text)}
@@ -56,12 +61,12 @@ export default function SignUp() {
             <Text style={styles.checkboxText}>☐</Text>
           )}
         </TouchableOpacity>
-        <Text style={styles.rememberText}>Remember Password</Text>
+        <Text style={[styles.rememberText, { color: theme.subtitle }]}>Remember Password</Text>
       </View>
-      <TouchableOpacity style={styles.button} onPress={handleSignUp}>
+      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleSignUp}>
         <Text style={styles.buttonText}>Sign Up</Text>
       </TouchableOpacity>
-      <Text style={styles.signUpText} onPress={() => navigation.navigate('SignIn')}>
+      <Text style={[styles.signUpText, { color: theme.primary }]} onPress={() => navigation.navigate('SignIn')}>
         have an account ? Sign In
       </Text>
     </View>
