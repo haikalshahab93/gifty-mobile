@@ -11,6 +11,7 @@ import {
   Share,
   ActivityIndicator,
   ScrollView,
+  RefreshControl,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
@@ -32,6 +33,7 @@ const WishlistItemScreen = () => {
   const { theme } = useTheme();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [claimedItems, setClaimedItems] = useState({});
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
@@ -47,6 +49,16 @@ const WishlistItemScreen = () => {
       console.error('Failed to fetch items:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchItems();
+      await loadLocalState();
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -245,6 +257,15 @@ const WishlistItemScreen = () => {
         columnWrapperStyle={styles.column}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={theme.primary}
+            colors={[theme.primary]}
+            progressBackgroundColor={theme.surface}
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyWrap}>
             {loading ? (

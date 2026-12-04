@@ -71,6 +71,7 @@ const MyScreen = () => {
 
 - **Mengganti warna**: cukup edit palet di `theme.js`, jangan hardcode warna baru di layar.
 - **Mode gelap**: tombol ☀️/🌙 ada di halaman **Profile**; statusnya tersimpan dan dipulihkan otomatis saat aplikasi dibuka.
+- **Animasi ringan**: setiap layar muncul dengan fade + naik halus, tombol memberi respons mengecil saat ditekan, dan daftar wishlist/item bisa ditarik ke bawah untuk refresh.
 - **Header**: judul dan warna header stack diatur dari `MainNavigator` mengikuti tema aktif.
 - **Splash & ikon**: warna latar splash/adaptive icon ada di `app.json` (`#F5F7FB`, warna tema terang).
 

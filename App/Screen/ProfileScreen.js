@@ -8,6 +8,7 @@ import {
   FlatList,
   Modal,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -34,6 +35,7 @@ export default function ProfileScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [wishlistData, setWishlistData] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const navigation = useNavigation();
   const { setIsLoggedIn, setloading, setUser, user } = useAuth();
   const { theme, isDark, toggleDark } = useTheme();
@@ -64,6 +66,20 @@ export default function ProfileScreen() {
     };
     load();
   }, [selectedTab, modalVisible]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const data = await fetchWishlist();
+      const list = data && data.data ? data.data : [];
+      setWishlistData(list);
+      await AsyncStorage.setItem('cachedWishlists', JSON.stringify(list));
+    } catch (error) {
+      console.error('Failed to refresh wishlist:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     const loadAvatar = async () => {
@@ -347,6 +363,15 @@ export default function ProfileScreen() {
         columnWrapperStyle={styles.column}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={theme.primary}
+            colors={[theme.primary]}
+            progressBackgroundColor={theme.surface}
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyWrap}>
             {loadingList ? (

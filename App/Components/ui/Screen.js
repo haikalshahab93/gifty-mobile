@@ -1,5 +1,13 @@
-import React from 'react';
-import { SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useTheme } from '../../Context/ThemeContext';
 import { spacing } from '../../Utils/theme';
 
@@ -19,6 +27,25 @@ const Screen = ({
   keyboardShouldPersistTaps = 'handled',
 }) => {
   const { theme } = useTheme();
+  const appear = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(appear, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [appear]);
+
+  const motion = {
+    opacity: appear,
+    transform: [
+      {
+        translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }),
+      },
+    ],
+  };
 
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }, style]}>
@@ -26,18 +53,22 @@ const Screen = ({
       {scroll ? (
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={[
-            styles.grow,
-            padded && styles.padded,
-            contentStyle,
-          ]}
+          contentContainerStyle={styles.grow}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         >
-          {children}
+          <Animated.View
+            style={[styles.grow, padded && styles.padded, contentStyle, motion]}
+          >
+            {children}
+          </Animated.View>
         </ScrollView>
       ) : (
-        <View style={[styles.flex, padded && styles.padded, contentStyle]}>{children}</View>
+        <Animated.View
+          style={[styles.flex, padded && styles.padded, contentStyle, motion]}
+        >
+          {children}
+        </Animated.View>
       )}
     </SafeAreaView>
   );

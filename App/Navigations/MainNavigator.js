@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import ScroolScreen from '../Screen/ScroolScreen';
@@ -15,6 +15,8 @@ import { useAuth } from '../Context/AuthContext';
 import { useTheme } from '../Context/ThemeContext';
 import CreateItemWishlistScreen from '../Screen/CreateItemWishlistScreen';
 import WishlistScreen from '../Screen/ButtonWishlist';
+import Logo from '../Components/ui/Logo';
+import { spacing } from '../Utils/theme';
 
 const Stack = createStackNavigator();
 
@@ -38,7 +40,15 @@ const MainNavigator = () => {
   if (isLoading) {
     return (
       <View style={[styles.loading, { backgroundColor: theme.background }]}>
-        <ActivityIndicator size="large" color={theme.primary} />
+        <Logo size={56} />
+        <ActivityIndicator
+          size="small"
+          color={theme.primary}
+          style={styles.loadingSpinner}
+        />
+        <Text style={[styles.loadingText, { color: theme.subtitle }]}>
+          Menyiapkan Gifty...
+        </Text>
       </View>
     );
   }
@@ -144,6 +154,8 @@ const MainNavigator = () => {
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loadingSpinner: { marginTop: spacing.lg },
+  loadingText: { marginTop: spacing.xs, fontSize: 13 },
 });
 
 export default MainNavigator;

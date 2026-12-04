@@ -1,8 +1,18 @@
-import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useRef } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../../Context/ThemeContext';
 import { radius, spacing } from '../../Utils/theme';
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 const Button = ({
   title,
@@ -25,11 +35,23 @@ const Button = ({
   };
   const palette = palettes[variant] || palettes.primary;
   const isDisabled = disabled || loading;
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const pressTo = (toValue) => {
+    Animated.spring(scale, {
+      toValue,
+      speed: 32,
+      bounciness: 5,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  };
 
   return (
-    <TouchableOpacity
+    <AnimatedTouchable
       activeOpacity={0.85}
       onPress={isDisabled ? undefined : onPress}
+      onPressIn={() => pressTo(0.96)}
+      onPressOut={() => pressTo(1)}
       style={[
         styles.base,
         compact && styles.compact,
@@ -45,6 +67,7 @@ const Button = ({
           shadowOffset: { width: 0, height: 8 },
           elevation: 4,
         },
+        { transform: [{ scale }] },
         style,
       ]}
     >
@@ -58,7 +81,7 @@ const Button = ({
           <Text style={[styles.text, { color: palette.fg }, textStyle]}>{title}</Text>
         </View>
       )}
-    </TouchableOpacity>
+    </AnimatedTouchable>
   );
 };
 
