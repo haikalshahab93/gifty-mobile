@@ -1,16 +1,26 @@
 import React from 'react';
-import MainNavigator from './App/Navigations/MainNavigator';
+import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
+import MainNavigator from './App/Navigations/MainNavigator';
 import { AuthProvider } from './App/Context/AuthContext';
-import { ThemeProvider } from './App/Context/ThemeContext';
+import { ThemeProvider, useTheme } from './App/Context/ThemeContext';
+
+const Root = () => {
+  const { theme, isDark } = useTheme();
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <MainNavigator />
+    </View>
+  );
+};
 
 const App = () => {
   return (
     <AuthProvider>
       <ThemeProvider>
-        <View style={styles.container}>
-          <MainNavigator />
-        </View>
+        <Root />
       </ThemeProvider>
     </AuthProvider>
   );
@@ -19,9 +29,7 @@ const App = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
   },
 });
-
 
 export default App;

@@ -1,105 +1,163 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, Image } from 'react-native';
+import { StyleSheet, Text, View, Image } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/Ionicons';
+import { updateUsernameInDatabase, logoutUser } from '../Services';
 import { useAuth } from '../Context/AuthContext';
-import { useNavigation } from '@react-navigation/native'; // Import useNavigation hook
-import { updateUsernameInDatabase, logoutUser } from '../Services'
 import { useTheme } from '../Context/ThemeContext';
+import Screen from '../Components/ui/Screen';
+import Card from '../Components/ui/Card';
+import Button from '../Components/ui/Button';
+import Field from '../Components/ui/Field';
+import Badge from '../Components/ui/Badge';
+import Logo from '../Components/ui/Logo';
+import { radius, spacing } from '../Utils/theme';
+
+const StepBar = ({ active, theme }) => (
+  <View style={styles.stepBar}>
+    {[1, 2].map((step) => (
+      <View
+        key={step}
+        style={[
+          styles.step,
+          {
+            backgroundColor: step <= active ? theme.primary : theme.border,
+            flex: step <= active ? 1.4 : 1,
+          },
+        ]}
+      />
+    ))}
+  </View>
+);
 
 export default function SetupProfileScreen() {
   const [username, setUsername] = useState('');
-  const {setloading,user,setUser,setIsLoggedIn} = useAuth()  
-  const navigation = useNavigation(); // Initialize navigation
-  const { isDark, theme } = useTheme();
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const { setloading, setUser, setIsLoggedIn } = useAuth();
+  const navigation = useNavigation();
+  const { theme } = useTheme();
 
   const handleNext = async () => {
     if (username.trim() === '') {
-      console.log('username kosong');
+      setError('Username wajib diisi.');
       return;
     }
-    const response = await updateUsernameInDatabase(username, setloading, setUser);
-    if (response && response.success) {
-      console.log(response.message);
-      navigation.navigate('SetupPayment');
-    } else {
-      console.log(response && response.message);
+    setError('');
+    setSubmitting(true);
+    try {
+      const response = await updateUsernameInDatabase(username, setloading, setUser);
+      if (response && response.success) {
+        navigation.navigate('SetupPayment');
+      } else {
+        setError((response && response.message) || 'Username gagal disimpan.');
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleLogout = async () => {
-    const response = await logoutUser(setIsLoggedIn,setloading,setUser);
-    if (response.success) {
-    } else {
+    const response = await logoutUser(setIsLoggedIn, setloading, setUser);
+    if (!response.success) {
       console.log(response.message);
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <Text style={[styles.title, { color: theme.text }]}>Let’s setup your profile</Text>
-      <Image
-        source={require('./../../assets/images/coin.jpg')}
-        style={[styles.image,styles.circularImage]}
+    <Screen scroll contentStyle={styles.content}>
+      <View style={styles.hero}>
+        <Logo size={42} />
+        <Badge label="Langkah 1 dari 2" tone="primary" icon="sparkles-outline" />
+        <Text style={[styles.title, { color: theme.text }]}>
+          Yuk, kenalan dulu 👋
+        </Text>
+        <Text style={[styles.subtitle, { color: theme.subtitle }]}>
+          Tentukan username supaya teman bisa menemukan dan mengundang kamu.
+        </Text>
+      </View>
+
+      <Card style={styles.card}>
+        <View style={styles.avatarRow}>
+          <View style={[styles.avatarRing, { borderColor: theme.primarySoft }]}>
+            <Image
+              source={require('./../../assets/images/coin.jpg')}
+              style={styles.avatar}
+            />
+          </View>
+          <View style={styles.avatarText}>
+            <Text style={[styles.avatarTitle, { color: theme.text }]}>
+              Foto profil
+            </Text>
+            <Text style={[styles.avatarHint, { color: theme.subtitle }]}>
+              Kamu bisa menggantinya nanti dari halaman profil.
+            </Text>
+          </View>
+          <Icon name="camera-outline" size={18} color={theme.muted} />
+        </View>
+
+        <Field
+          label="Username"
+          icon="at-outline"
+          placeholder="username_kamu"
+          autoCapitalize="none"
+          value={username}
+          onChangeText={setUsername}
+          error={error}
+        />
+
+        <View style={styles.stepWrapper}>
+          <StepBar active={1} theme={theme} />
+        </View>
+
+        <Button
+          title="Lanjut"
+          icon="arrow-forward-outline"
+          onPress={handleNext}
+          loading={submitting}
+        />
+      </Card>
+
+      <Button
+        variant="ghost"
+        title="Keluar dari akun"
+        icon="log-out-outline"
+        onPress={handleLogout}
       />
-      <TextInput
-        style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
-        placeholder="Username"
-        placeholderTextColor={theme.subtitle}
-        value={username}
-        onChangeText={text => setUsername(text)}
-      />
-      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleNext}>
-        <Text style={styles.buttonText}>Next</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={handleLogout}>
-        <Text style={styles.buttonText}>Logout</Text>
-      </TouchableOpacity>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
+  content: { justifyContent: 'center', paddingBottom: spacing.xxl },
+  hero: { marginBottom: spacing.lg },
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+    marginTop: spacing.sm,
+    lineHeight: 35,
+  },
+  subtitle: { fontSize: 13, lineHeight: 20, marginTop: spacing.xs, maxWidth: 320 },
+  card: { marginBottom: spacing.md },
+  avatarRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
+    marginBottom: spacing.md,
   },
-  title: {  
-    fontSize: 24,
-    marginBottom: 20,
-  },
-  image: {
-    width: 50,
-    height: 50,
-    marginBottom: 20,
-  },
-  circularImage: {
-    width: 100, 
-    height: 100, 
-    borderRadius: 50, 
-    overflow: 'hidden', 
-  },
-  input: {
-    width: '60%',
-    height: 40,
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 5,
-    paddingHorizontal: 10,
-    marginBottom: 20,
-  },
-  button: {
-    width: '100%',
-    height: 40,
-    backgroundColor: '#1FAD66',
-    justifyContent: 'center',
+  avatarRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 4,
     alignItems: 'center',
-    borderRadius: 5,
-    marginBottom: 12,
+    justifyContent: 'center',
   },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
+  avatar: { width: 52, height: 52, borderRadius: 26 },
+  avatarText: { flex: 1, marginLeft: spacing.sm },
+  avatarTitle: { fontSize: 14, fontWeight: '700' },
+  avatarHint: { fontSize: 11, marginTop: 2, lineHeight: 16 },
+  stepWrapper: { marginBottom: spacing.md },
+  stepBar: { flexDirection: 'row' },
+  step: { height: 6, borderRadius: radius.pill, marginRight: 6 },
 });

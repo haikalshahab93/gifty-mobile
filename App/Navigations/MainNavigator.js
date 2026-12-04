@@ -1,5 +1,6 @@
-import React, { useContext, useState, useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import ScroolScreen from '../Screen/ScroolScreen';
 import ProfileScreen from '../Screen/ProfileScreen';
@@ -11,71 +12,138 @@ import PaymentScreen from '../Screen/PaymentScreen';
 import CreateWishlistScreen from '../Screen/CreateWishlistScreen';
 import WishlistItemScreen from '../Screen/WishlistItemScreen';
 import { useAuth } from '../Context/AuthContext';
+import { useTheme } from '../Context/ThemeContext';
 import CreateItemWishlistScreen from '../Screen/CreateItemWishlistScreen';
 import WishlistScreen from '../Screen/ButtonWishlist';
-import { fetchData } from '../Services';
 
 const Stack = createStackNavigator();
 
 const MainNavigator = () => {
   const { user, isLoggedIn, isLoading } = useAuth();
+  const { theme, isDark } = useTheme();
+
+  const navTheme = {
+    ...(isDark ? DarkTheme : DefaultTheme),
+    colors: {
+      ...(isDark ? DarkTheme : DefaultTheme).colors,
+      background: theme.background,
+      card: theme.background,
+      text: theme.text,
+      border: theme.border,
+      primary: theme.primary,
+      notification: theme.primary,
+    },
+  };
 
   if (isLoading) {
-    return null;
+    return (
+      <View style={[styles.loading, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
   }
-  // useEffect(() => {
-  //   const fetchDataUser = async () => {
-  //     const userData = await fetchData(user.userId);
-  //     setUser(userData);
-  //   };
-  //   fetchDataUser();
-  // }, []);
+
+  const headerOptions = {
+    headerStyle: {
+      backgroundColor: theme.background,
+      elevation: 0,
+      shadowOpacity: 0,
+      borderBottomWidth: 0,
+    },
+    headerTintColor: theme.text,
+    headerTitleStyle: { fontWeight: '700', color: theme.text },
+    headerBackTitle: ' ',
+    headerShown: true,
+  };
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator
-        screenOptions={{
-          // headerShown: false
-        }}>
-        {isLoggedIn && user.hasSetUsername && user.hasSetPayment ?
-          (
-            <>
-              <Stack.Screen options={{ headerShown: false }} name="Profile" component={ProfileScreen} />
-              <Stack.Screen options={{ headerShown: false }} name="SetupProfile" component={SetupProfileScreen} />
-              <Stack.Screen name="History" component={HistoryScreen} />
-              <Stack.Screen name="Button-Wishlist" component={WishlistScreen} />
-              <Stack.Screen name="Create-Wishlist" component={CreateWishlistScreen} />
-              <Stack.Screen name="Wishlist-Item" component={WishlistItemScreen} />
-              <Stack.Screen name="CreateItem-Wishlist" component={CreateItemWishlistScreen} />
-
-            </>
-          ) : isLoggedIn && user.hasSetUsername ?
-            (
-              <>
-                <Stack.Screen name="SetupPayment" component={PaymentScreen} />
-              </>
-            ) : isLoggedIn ?
-              (
-                <>
-                  <Stack.Screen name="SetupProfile" component={SetupProfileScreen} />
-                  <Stack.Screen name="SetupPayment" component={PaymentScreen} />
-                </>
-              )
-              :
-              (
-                <>
-                  {/* <Stack.Screen name="Button-Wishlist" component={ButtonWishlist} />
-                  <Stack.Screen name="Create-Wishlist" component={CreateWishlistScreen} /> */}
-                  <Stack.Screen options={{ headerShown: false }} name="SignIn" component={SignIn} />
-                  <Stack.Screen options={{ headerShown: false }} name="Scrool" component={ScroolScreen} />
-                  <Stack.Screen options={{ headerShown: false }} name="SignUp" component={SignUp} />
-                </>
-              )
-        }
+    <NavigationContainer theme={navTheme}>
+      <Stack.Navigator screenOptions={headerOptions}>
+        {isLoggedIn && user.hasSetUsername && user.hasSetPayment ? (
+          <>
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="Profile"
+              component={ProfileScreen}
+            />
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SetupProfile"
+              component={SetupProfileScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Riwayat' }}
+              name="History"
+              component={HistoryScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Pilih Tipe Wishlist' }}
+              name="Button-Wishlist"
+              component={WishlistScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Buat Wishlist' }}
+              name="Create-Wishlist"
+              component={CreateWishlistScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Wishlist' }}
+              name="Wishlist-Item"
+              component={WishlistItemScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Tambah Item' }}
+              name="CreateItem-Wishlist"
+              component={CreateItemWishlistScreen}
+            />
+          </>
+        ) : isLoggedIn && user.hasSetUsername ? (
+          <>
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SetupPayment"
+              component={PaymentScreen}
+            />
+          </>
+        ) : isLoggedIn ? (
+          <>
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SetupProfile"
+              component={SetupProfileScreen}
+            />
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SetupPayment"
+              component={PaymentScreen}
+            />
+          </>
+        ) : (
+          <>
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SignIn"
+              component={SignIn}
+            />
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="Scrool"
+              component={ScroolScreen}
+            />
+            <Stack.Screen
+              options={{ headerShown: false }}
+              name="SignUp"
+              component={SignUp}
+            />
+          </>
+        )}
       </Stack.Navigator>
-
     </NavigationContainer>
   );
 };
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+});
 
 export default MainNavigator;

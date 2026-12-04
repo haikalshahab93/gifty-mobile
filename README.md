@@ -26,6 +26,56 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 
 ---
 
+## Tampilan & tema
+
+Semua layar memakai satu **design system kecil** supaya tampilan konsisten dan mudah diubah:
+
+| Bagian | Lokasi | Isi |
+| --- | --- | --- |
+| Token desain | [App/Utils/theme.js](App/Utils/theme.js) | `spacing`, `radius`, tipografi, palet `themes.light` / `themes.dark`, dan helper `shadows()` |
+| Tema global | [App/Context/ThemeContext.js](App/Context/ThemeContext.js) | `useTheme()` → `{ theme, isDark, toggleDark, setDark }`; pilihan disimpan di AsyncStorage (`darkMode`) |
+| Komponen UI | `App/Components/ui/` | `Screen`, `Card`, `Button`, `Field`, `Badge`, `EmptyState`, `SectionTitle`, `Logo` |
+
+Token warna utama yang aman dipakai di layar mana pun:
+
+```
+background, backgroundSoft, surface, surfaceAlt
+primary, primaryDeep, primaryText, primarySoft
+accent, accentSoft, danger, dangerSoft, warning, warningSoft
+chipBg, chipText, text, subtitle, muted, border, borderStrong
+overlay, tabTrack, glowA, glowB, shadow
+```
+
+Contoh membuat layar baru yang langsung ikut tema terang/gelap:
+
+```jsx
+import { Text } from 'react-native';
+import Screen from '../Components/ui/Screen';
+import Card from '../Components/ui/Card';
+import Button from '../Components/ui/Button';
+import { useTheme } from '../Context/ThemeContext';
+
+const MyScreen = () => {
+  const { theme } = useTheme();
+
+  return (
+    <Screen scroll>
+      <Card>
+        <Text style={{ color: theme.text }}>Halo</Text>
+        <Button title="Simpan" onPress={() => {}} />
+      </Card>
+    </Screen>
+  );
+};
+```
+
+- **Mengganti warna**: cukup edit palet di `theme.js`, jangan hardcode warna baru di layar.
+- **Mode gelap**: tombol ☀️/🌙 ada di halaman **Profile**; statusnya tersimpan dan dipulihkan otomatis saat aplikasi dibuka.
+- **Header**: judul dan warna header stack diatur dari `MainNavigator` mengikuti tema aktif.
+- **Splash & ikon**: warna latar splash/adaptive icon ada di `app.json` (`#F5F7FB`, warna tema terang).
+
+---
+
 ## Teknologi
 
 - **Expo SDK 49** + React Native 0.72
@@ -146,8 +196,10 @@ App/
   Context/ThemeContext.js     # tema terang/gelap global
   Navigations/MainNavigator.js# atur layar berdasarkan status user
   Screen/                     # semua layar
-  Components/                 # komponen kecil (SubHeading, dll.)
-  Utils/Colors.js             # palet warna
+  Components/ui/              # Screen, Card, Button, Field, Badge, EmptyState, SectionTitle, Logo
+  Components/                 # komponen kecil lain (SubHeading, dll.)
+  Utils/theme.js              # token desain + palet terang/gelap + shadow
+  Utils/Colors.js             # palet warna lama (PRIMARY, WHITE, dll.)
 scripts/                      # skrip uji Firebase (Node)
 firestore.rules               # aturan keamanan Firestore
 firestore.indexes.json        # index (kosong = pakai bawaan)

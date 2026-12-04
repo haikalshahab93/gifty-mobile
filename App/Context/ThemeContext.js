@@ -1,26 +1,13 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { themes } from '../Utils/theme';
 
-export const themes = {
-  light: {
-    background: '#ffffff',
-    text: '#111111',
-    subtitle: '#666666',
-    inputBg: '#ffffff',
-    border: '#cccccc',
-    primary: '#1FAD66',
-  },
-  dark: {
-    background: '#121212',
-    text: '#ffffff',
-    subtitle: '#aaaaaa',
-    inputBg: '#1e1e1e',
-    border: '#333333',
-    primary: '#1FAD66',
-  },
-};
-
-const ThemeContext = createContext({ isDark: false, toggleDark: () => {}, theme: themes.light });
+const ThemeContext = createContext({
+  isDark: false,
+  toggleDark: () => {},
+  setDark: () => {},
+  theme: themes.light,
+});
 
 export const ThemeProvider = ({ children }) => {
   const [isDark, setIsDark] = useState(false);
@@ -37,23 +24,32 @@ export const ThemeProvider = ({ children }) => {
     loadTheme();
   }, []);
 
-  const toggleDark = async () => {
-    const next = !isDark;
-    setIsDark(next);
-    try {
-      await AsyncStorage.setItem('darkMode', String(next));
-    } catch (e) {
-      console.error('Failed to save theme:', e);
-    }
+  const setDark = (value) => {
+    setIsDark(value);
+    AsyncStorage.setItem('darkMode', String(value)).catch((e) =>
+      console.error('Failed to save theme:', e)
+    );
+  };
+
+  const toggleDark = () => {
+    setIsDark((prev) => {
+      const next = !prev;
+      AsyncStorage.setItem('darkMode', String(next)).catch((e) =>
+        console.error('Failed to save theme:', e)
+      );
+      return next;
+    });
   };
 
   const theme = isDark ? themes.dark : themes.light;
 
   return (
-    <ThemeContext.Provider value={{ isDark, toggleDark, theme }}>
+    <ThemeContext.Provider value={{ isDark, toggleDark, setDark, theme }}>
       {children}
     </ThemeContext.Provider>
   );
 };
 
 export const useTheme = () => useContext(ThemeContext);
+
+export { themes };
