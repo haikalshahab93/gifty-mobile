@@ -14,7 +14,6 @@ import {
   updateDoc,
   query,
   where,
-  orderBy,
   limit,
   serverTimestamp,
   writeBatch,
@@ -289,18 +288,17 @@ export const createItemWishlist = async (productLink, itemName, price, detail, w
 
 export const getAllItemWishlist = async (wishlistId) => {
   try {
-    const snap = await getDocs(
-      query(collection(db, 'wishlists', wishlistId, 'items'), orderBy('createdAt', 'desc'))
-    );
-    return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+    const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'items'));
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    items.sort((a, b) => {
+      const at = a.createdAt?.toMillis ? a.createdAt.toMillis() : new Date(a.createdAt || 0).getTime();
+      const bt = b.createdAt?.toMillis ? b.createdAt.toMillis() : new Date(b.createdAt || 0).getTime();
+      return bt - at;
+    });
+    return { data: items };
   } catch (error) {
-    try {
-      const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'items'));
-      return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
-    } catch (fallbackError) {
-      console.error('Failed to get all items from wishlist:', fallbackError);
-      throw new Error('Failed to get all items from wishlist');
-    }
+    console.error('Failed to get all items from wishlist:', error);
+    throw new Error('Failed to get all items from wishlist');
   }
 };
 
