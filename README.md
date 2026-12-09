@@ -133,7 +133,7 @@ EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
 EXPO_PUBLIC_FIREBASE_APP_ID=...
 ```
 
-Nama variabel yang sama ada di [.env.example](.env.example). File `.env` **tidak boleh di-commit** (sudah masuk `.gitignore`). `EXPO_PUBLIC_*` dibaca saat server Expo start — **restart** `npx expo start` setelah mengubah `.env`.
+Nama variabel yang sama ada di [.env.example](.env.example). File `.env` **ikut di-commit** karena repo ini privat, jadi cukup clone lalu `npm install`. Nilai `EXPO_PUBLIC_*` selalu ikut ter-bundle di build web, jadi jangan anggap rahasia. `EXPO_PUBLIC_*` dibaca saat server Expo start — **restart** `npx expo start` setelah mengubah `.env`.
 
 ### 2) Aktifkan Auth
 
@@ -305,7 +305,7 @@ npx firebase-tools deploy --only firestore --project gifty-haikal
 
 ## Catatan
 
-- `.env` sudah masuk `.gitignore`. Kalau file itu sebelumnya sudah terlanjur ter-commit, lepaskan dengan `git rm --cached .env`.
+- `.env` ikut di-commit (repo privat). Jangan tambahkan kunci rahasia lain seperti service account JSON ke file itu; nilai `EXPO_PUBLIC_*` terlihat di bundle web.
 - `App/Components/HomeScreen/CourseList.js` adalah sisa template (mengimpor `getCourseList` yang tidak ada) dan tidak dipakai layar mana pun.
 - `App/Screen/CollaboratorScreen.js` belum didaftarkan di navigator; kolaborator saat ini diatur dari layar **Create-Wishlist**.
 - `axios` sudah tidak dipakai (semua data lewat Firebase SDK).
