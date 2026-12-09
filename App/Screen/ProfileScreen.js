@@ -9,12 +9,13 @@ import {
   Modal,
   ActivityIndicator,
   RefreshControl,
+  ScrollView,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { fetchWishlist, deleteWishlist, updateUsernameInDatabase, logoutUser } from '../Services';
+import { fetchWishlist, deleteWishlist, updateUsernameInDatabase, logoutUser, updateWishlist, setWishlistCompleted } from '../Services';
 import { useAuth } from '../Context/AuthContext';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
@@ -24,6 +25,7 @@ import Field from '../Components/ui/Field';
 import Badge from '../Components/ui/Badge';
 import EmptyState from '../Components/ui/EmptyState';
 import { radius, spacing } from '../Utils/theme';
+import { countdownLabel, formatDateID } from '../Utils/format';
 
 const TABS = [
   { key: 'PERSONAL', label: 'Personal', icon: 'lock-closed-outline' },
@@ -44,6 +46,16 @@ export default function ProfileScreen() {
   const [avatarUri, setAvatarUri] = useState(null);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editUsername, setEditUsername] = useState('');
+  const [selectedWishlist, setSelectedWishlist] = useState(null);
+  const [editWishlistModal, setEditWishlistModal] = useState(false);
+  const [savingWishlist, setSavingWishlist] = useState(false);
+  const [wishlistForm, setWishlistForm] = useState({
+    id: '',
+    title: '',
+    eventDate: '',
+    category: '',
+    description: '',
+  });
 
   useEffect(() => {
     const load = async () => {
@@ -121,6 +133,49 @@ export default function ProfileScreen() {
     }
   };
 
+  const openEditWishlist = (item) => {
+    if (!item) return;
+    setWishlistForm({
+      id: item.id,
+      title: item.title || '',
+      eventDate: item.eventDate || '',
+      category: item.category || '',
+      description: item.description || '',
+    });
+    setModalVisible(false);
+    setEditWishlistModal(true);
+  };
+
+  const handleSaveWishlist = async () => {
+    if (!wishlistForm.title.trim() || !wishlistForm.eventDate.trim()) return;
+    setSavingWishlist(true);
+    try {
+      await updateWishlist(wishlistForm.id, {
+        title: wishlistForm.title.trim(),
+        eventDate: wishlistForm.eventDate.trim(),
+        category: wishlistForm.category.trim(),
+        description: wishlistForm.description.trim(),
+      });
+      setEditWishlistModal(false);
+      await refresh();
+    } catch (error) {
+      console.error('Failed to update wishlist:', error);
+    } finally {
+      setSavingWishlist(false);
+    }
+  };
+
+  const handleToggleCompleted = async (item) => {
+    if (!item) return;
+    setModalVisible(false);
+    try {
+      await setWishlistCompleted(item.id, !item.completed);
+      await refresh();
+    } catch (error) {
+      console.error('Failed to update wishlist status:', error);
+    }
+  };
+
   const handleLogout = async () => {
     const response = await logoutUser(setIsLoggedIn, setloading, setUser);
     if (!response.success) {
@@ -178,7 +233,7 @@ export default function ProfileScreen() {
             {item.title}
           </Text>
           <Text numberOfLines={1} style={[styles.cardDate, { color: theme.subtitle }]}>
-            {item.eventDate || 'Tanpa tanggal'}
+            {formatDateID(item.eventDate)}
           </Text>
           <View style={styles.cardFooter}>
             <View
@@ -193,11 +248,28 @@ export default function ProfileScreen() {
               style={styles.optionsButton}
               onPress={() => {
                 setSelectedWishlistId(item.id);
+                setSelectedWishlist(item);
                 setModalVisible(true);
               }}
             >
               <Icon name="ellipsis-horizontal" size={18} color={theme.muted} />
             </TouchableOpacity>
+          </View>
+          <View style={styles.statusRow}>
+            <Icon
+              name={item.completed ? 'checkmark-done-outline' : 'hourglass-outline'}
+              size={11}
+              color={item.completed ? theme.primary : theme.accent}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.statusText,
+                { color: item.completed ? theme.primary : theme.accent },
+              ]}
+            >
+              {item.completed ? 'Selesai' : countdownLabel(item.eventDate)}
+            </Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -525,7 +597,7 @@ export default function ProfileScreen() {
 
             <TouchableOpacity
               style={[styles.sheetRow, { borderColor: theme.border }]}
-              onPress={() => setModalVisible(false)}
+              onPress={() => openEditWishlist(selectedWishlist)}
             >
               <Icon name="create-outline" size={20} color={theme.primary} />
               <Text style={[styles.sheetRowText, { color: theme.text }]}>
@@ -534,11 +606,13 @@ export default function ProfileScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.sheetRow, { borderColor: theme.border }]}
-              onPress={() => setModalVisible(false)}
+              onPress={() => handleToggleCompleted(selectedWishlist)}
             >
               <Icon name="checkmark-done-outline" size={20} color={theme.accent} />
               <Text style={[styles.sheetRowText, { color: theme.text }]}>
-                Tandai selesai
+                {selectedWishlist && selectedWishlist.completed
+                  ? 'Buka lagi wishlist'
+                  : 'Tandai selesai'}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -557,6 +631,74 @@ export default function ProfileScreen() {
               onPress={() => setModalVisible(false)}
               style={styles.sheetGhost}
             />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={editWishlistModal}
+        onRequestClose={() => setEditWishlistModal(false)}
+      >
+        <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+            <View style={styles.sheetHandle} />
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={[styles.sheetTitle, { color: theme.text }]}>Edit wishlist</Text>
+              <Text style={[styles.sheetSubtitle, { color: theme.subtitle }]}>
+                Ubah judul, tanggal, kategori, atau deskripsi wishlist.
+              </Text>
+              <Field
+                label="Judul"
+                icon="albums-outline"
+                value={wishlistForm.title}
+                onChangeText={(text) =>
+                  setWishlistForm((prev) => ({ ...prev, title: text }))
+                }
+              />
+              <Field
+                label="Tanggal acara"
+                icon="calendar-outline"
+                placeholder="yyyy-mm-dd"
+                value={wishlistForm.eventDate}
+                onChangeText={(text) =>
+                  setWishlistForm((prev) => ({ ...prev, eventDate: text }))
+                }
+              />
+              <Field
+                label="Kategori"
+                icon="pricetag-outline"
+                placeholder="Contoh: Birthday, Wedding"
+                value={wishlistForm.category}
+                onChangeText={(text) =>
+                  setWishlistForm((prev) => ({ ...prev, category: text }))
+                }
+              />
+              <Field
+                label="Deskripsi"
+                multiline
+                value={wishlistForm.description}
+                onChangeText={(text) =>
+                  setWishlistForm((prev) => ({ ...prev, description: text }))
+                }
+              />
+              <Button
+                title="Simpan perubahan"
+                icon="checkmark-circle-outline"
+                loading={savingWishlist}
+                onPress={handleSaveWishlist}
+              />
+              <Button
+                variant="ghost"
+                title="Batal"
+                onPress={() => setEditWishlistModal(false)}
+                style={styles.sheetGhost}
+              />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -676,6 +818,8 @@ const styles = StyleSheet.create({
   cardBody: { padding: spacing.sm },
   cardTitle: { fontSize: 14, fontWeight: '700' },
   cardDate: { fontSize: 11, marginTop: 2 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 5 },
+  statusText: { fontSize: 10, fontWeight: '700', marginLeft: 4 },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',

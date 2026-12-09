@@ -15,11 +15,17 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | Pembayaran | Simpan metode pembayaran (opsional, diminta sekali saat setup) |
 | Wishlist | Buat wishlist dengan tanggal, kategori, privasi, dan kolaborator |
 | Item hadiah | Nama, link produk, harga, target harga, badge "Good price" |
-| Klaim | Tandai item sudah diklaim orang lain |
+| Detail item | Tahan kartu item: lihat harga, target, catatan, buka link produk, hapus item |
+| Klaim | Tandai item sudah diklaim orang lain, lengkap dengan progres dan persentase |
+| Ringkasan | Total item, jumlah diklaim, dan perkiraan nilai hadiah per wishlist |
+| Urutkan item | Terbaru, termurah, termahal, atau hanya yang belum diklaim |
 | Kolaborator | Wishlist bisa dibagikan & diakses kolaborator |
 | Komentar | Diskusi di dalam wishlist |
-| Polling | Voting pilihan hadiah |
-| Riwayat | Daftar wishlist yang pernah dibuat |
+| Polling | Buat polling, pilih opsi, suara tersimpan di Firestore |
+| Edit wishlist | Ubah judul, tanggal, kategori, dan deskripsi dari menu wishlist |
+| Tandai selesai | Tutup wishlist yang sudah selesai, bisa dibuka lagi |
+| Hitung mundur | Label "3 hari lagi", "Hari ini", "Lewat" di kartu dan halaman detail |
+| Riwayat | Ringkasan aktivitas dari data wishlist: total, akan datang, selesai |
 | Tema gelap | Mode gelap global, tersimpan di perangkat |
 | Offline | Cache wishlist terakhir via AsyncStorage |
 | Pengingat | Notifikasi pengingat tanggal event (`expo-notifications`) |

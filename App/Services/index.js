@@ -6,6 +6,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -319,12 +320,63 @@ export const deleteWishlist = async (wishlistId) => {
   }
 };
 
+export const updateWishlist = async (wishlistId, payload = {}) => {
+  try {
+    const clean = { updatedAt: serverTimestamp() };
+    ['title', 'eventDate', 'description', 'category', 'privacy', 'type'].forEach((key) => {
+      if (payload[key] !== undefined) clean[key] = payload[key];
+    });
+    await updateDoc(doc(db, 'wishlists', wishlistId), clean);
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to update wishlist:', error);
+    throw new Error('Failed to update wishlist');
+  }
+};
+
+export const setWishlistCompleted = async (wishlistId, completed) => {
+  try {
+    await updateDoc(doc(db, 'wishlists', wishlistId), {
+      completed: !!completed,
+      completedAt: completed ? serverTimestamp() : null,
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to update wishlist status:', error);
+    throw new Error('Failed to update wishlist status');
+  }
+};
+
+export const deleteItemWishlist = async (wishlistId, itemId) => {
+  try {
+    await deleteDoc(doc(db, 'wishlists', wishlistId, 'items', itemId));
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to delete item:', error);
+    throw new Error('Failed to delete item');
+  }
+};
+
+const normalizePollOptions = (options) =>
+  (Array.isArray(options) ? options : []).map((option) => {
+    if (typeof option === 'string') return { text: option, votes: 0 };
+    return {
+      text: String(option && option.text ? option.text : ''),
+      votes: Number(option && option.votes) || 0,
+    };
+  });
+
 export const createPoll = async (wishlistId, title, options) => {
   try {
     const uid = await getCurrentUid();
+    const cleanOptions = normalizePollOptions(options)
+      .map((option) => ({ text: option.text.trim(), votes: 0 }))
+      .filter((option) => option.text !== '');
+    if (!title || !title.trim()) throw new Error('Judul polling kosong');
+    if (cleanOptions.length < 2) throw new Error('Isi minimal dua opsi');
     const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'polls'), {
-      title,
-      options: options || [],
+      title: title.trim(),
+      options: cleanOptions,
       createdBy: uid,
       createdAt: serverTimestamp(),
     });
@@ -332,6 +384,42 @@ export const createPoll = async (wishlistId, title, options) => {
   } catch (error) {
     console.error('Failed to create poll:', error);
     throw new Error('Failed to create poll: ' + error.message);
+  }
+};
+
+export const getPolls = async (wishlistId) => {
+  try {
+    const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'polls'));
+    const polls = snap.docs
+      .map((d) => ({ id: d.id, ...d.data(), options: normalizePollOptions(d.data().options) }))
+      .sort((a, b) => {
+        const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+        const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+        return bt - at;
+      });
+    return { data: polls };
+  } catch (error) {
+    console.error('Failed to get polls:', error);
+    return { data: [] };
+  }
+};
+
+export const votePoll = async (wishlistId, pollId, optionIndex) => {
+  try {
+    const ref = doc(db, 'wishlists', wishlistId, 'polls', pollId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Polling tidak ditemukan');
+    const options = normalizePollOptions(snap.data().options);
+    if (!options[optionIndex]) throw new Error('Opsi tidak valid');
+    options[optionIndex] = {
+      ...options[optionIndex],
+      votes: (options[optionIndex].votes || 0) + 1,
+    };
+    await updateDoc(ref, { options });
+    return { success: true, options };
+  } catch (error) {
+    console.error('Failed to vote poll:', error);
+    throw new Error('Failed to vote poll');
   }
 };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,11 +12,18 @@ import {
   ActivityIndicator,
   ScrollView,
   RefreshControl,
+  Linking,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { getAllItemWishlist } from '../Services';
+import {
+  getAllItemWishlist,
+  deleteItemWishlist,
+  createPoll,
+  getPolls,
+  votePoll,
+} from '../Services';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
 import Card from '../Components/ui/Card';
@@ -25,21 +32,36 @@ import Badge from '../Components/ui/Badge';
 import Field from '../Components/ui/Field';
 import EmptyState from '../Components/ui/EmptyState';
 import { radius, spacing } from '../Utils/theme';
+import { countdownLabel, formatDateID, formatRupiah, parseNumber, toMillis } from '../Utils/format';
+
+const SORTS = [
+  { key: 'newest', label: 'Terbaru', icon: 'time-outline' },
+  { key: 'cheapest', label: 'Termurah', icon: 'trending-down-outline' },
+  { key: 'priciest', label: 'Termahal', icon: 'trending-up-outline' },
+  { key: 'open', label: 'Belum diklaim', icon: 'gift-outline' },
+];
 
 const WishlistItemScreen = () => {
   const navigation = useNavigation();
   const route = useRoute();
   const { wishlistId, wishlisttitle, wishlistdate } = route.params;
   const { theme } = useTheme();
+
   const [items, setItems] = useState([]);
+  const [polls, setPolls] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [claimedItems, setClaimedItems] = useState({});
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
-  const [modalVisible, setModalVisible] = useState(false);
-  const [title] = useState('');
-  const [options, setOptions] = useState(['', '', '']);
+  const [sortKey, setSortKey] = useState('newest');
+  const [sheetItem, setSheetItem] = useState(null);
+  const [pollModalVisible, setPollModalVisible] = useState(false);
+  const [pollTitle, setPollTitle] = useState('');
+  const [pollOptions, setPollOptions] = useState(['', '', '']);
+  const [savingPoll, setSavingPoll] = useState(false);
+  const [myVotes, setMyVotes] = useState({});
+  const [busyItemId, setBusyItemId] = useState(null);
 
   const fetchItems = async () => {
     try {
@@ -52,26 +74,10 @@ const WishlistItemScreen = () => {
     }
   };
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await fetchItems();
-      await loadLocalState();
-    } finally {
-      setRefreshing(false);
-    }
+  const fetchPolls = async () => {
+    const data = await getPolls(wishlistId);
+    setPolls(data && data.data ? data.data : []);
   };
-
-  useEffect(() => {
-    fetchItems();
-    loadLocalState();
-  }, [wishlistId]);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      fetchItems();
-    }, [wishlistId])
-  );
 
   const loadLocalState = async () => {
     try {
@@ -79,10 +85,34 @@ const WishlistItemScreen = () => {
       if (claimedRaw) setClaimedItems(JSON.parse(claimedRaw));
       const commentsRaw = await AsyncStorage.getItem(`comments_${wishlistId}`);
       if (commentsRaw) setComments(JSON.parse(commentsRaw));
+      const votesRaw = await AsyncStorage.getItem(`pollVotes_${wishlistId}`);
+      if (votesRaw) setMyVotes(JSON.parse(votesRaw));
     } catch (e) {
       console.error('Failed to load local state:', e);
     }
   };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([fetchItems(), fetchPolls(), loadLocalState()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchItems();
+    fetchPolls();
+    loadLocalState();
+  }, [wishlistId]);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchItems();
+      fetchPolls();
+    }, [wishlistId])
+  );
 
   const persistClaimed = async (next) => {
     try {
@@ -95,6 +125,8 @@ const WishlistItemScreen = () => {
     } catch (e) {}
   };
 
+  const isClaimed = (item) => Boolean(claimedItems[item.id] || item.claimedBy);
+
   const toggleClaimed = (id) => {
     setClaimedItems((prev) => {
       const next = { ...prev, [id]: !prev[id] };
@@ -103,39 +135,108 @@ const WishlistItemScreen = () => {
     });
   };
 
-  const handleSave = () => {
-    console.log('Title:', title);
-    console.log('Options:', options);
-    setModalVisible(false);
+  const claimedCount = items.filter(isClaimed).length;
+  const totalValue = items.reduce((sum, item) => sum + parseNumber(item.price), 0);
+  const progress = items.length ? claimedCount / items.length : 0;
+
+  const openLink = async (link) => {
+    if (!link) return;
+    const url = /^https?:\/\//i.test(link) ? link : `https://${link}`;
+    try {
+      await Linking.openURL(url);
+    } catch (error) {
+      console.error('Failed to open link:', error);
+    }
   };
 
   const handleAddItem = () => {
-    navigation.navigate('CreateItem-Wishlist', { wishlistId: wishlistId });
+    navigation.navigate('CreateItem-Wishlist', { wishlistId });
+  };
+
+  const handleDeleteItem = async (item) => {
+    setBusyItemId(item.id);
+    try {
+      await deleteItemWishlist(wishlistId, item.id);
+      setItems((prev) => prev.filter((existing) => existing.id !== item.id));
+      setSheetItem(null);
+    } catch (error) {
+      console.error('Failed to delete item:', error);
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleSavePoll = async () => {
+    setSavingPoll(true);
+    try {
+      await createPoll(wishlistId, pollTitle || wishlisttitle, pollOptions);
+      setPollTitle('');
+      setPollOptions(['', '', '']);
+      setPollModalVisible(false);
+      await fetchPolls();
+    } catch (error) {
+      console.error('Failed to save poll:', error);
+    } finally {
+      setSavingPoll(false);
+    }
+  };
+
+  const handleVote = async (poll, index) => {
+    if (myVotes[poll.id] !== undefined) return;
+    try {
+      const result = await votePoll(wishlistId, poll.id, index);
+      setPolls((prev) =>
+        prev.map((entry) =>
+          entry.id === poll.id ? { ...entry, options: result.options } : entry
+        )
+      );
+      const nextVotes = { ...myVotes, [poll.id]: index };
+      setMyVotes(nextVotes);
+      await AsyncStorage.setItem(`pollVotes_${wishlistId}`, JSON.stringify(nextVotes));
+    } catch (error) {
+      console.error('Failed to vote:', error);
+    }
   };
 
   const handleShare = async () => {
     try {
-      const itemLines = items.map((it) => `- ${it.name} (${it.price})`).join('\n');
+      const itemLines = items
+        .map((item) => `- ${item.name} (${formatRupiah(item.price)})`)
+        .join('\n');
       await Share.share({
         title: wishlisttitle,
-        message: `${wishlisttitle}\n${wishlistdate}\n\n${itemLines}`,
+        message: `${wishlisttitle}\n${formatDateID(wishlistdate)}\n\n${itemLines}`,
       });
     } catch (error) {
       console.error('Failed to share wishlist:', error);
     }
   };
 
-  const claimedCount = items.filter((it) => claimedItems[it.id]).length;
+  const visibleItems = useMemo(() => {
+    const list = [...items];
+    if (sortKey === 'open') {
+      return list
+        .filter((item) => !isClaimed(item))
+        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    }
+    if (sortKey === 'cheapest') {
+      return list.sort((a, b) => parseNumber(a.price) - parseNumber(b.price));
+    }
+    if (sortKey === 'priciest') {
+      return list.sort((a, b) => parseNumber(b.price) - parseNumber(a.price));
+    }
+    return list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  }, [items, sortKey, claimedItems]);
 
   const renderGridItem = ({ item }) => {
-    const claimed = claimedItems[item.id];
-    const goodPrice =
-      item.targetPrice && Number(item.price) <= Number(item.targetPrice);
+    const claimed = isClaimed(item);
+    const goodPrice = item.targetPrice && parseNumber(item.price) <= parseNumber(item.targetPrice);
     return (
       <TouchableOpacity
         activeOpacity={0.9}
         style={styles.gridItem}
         onPress={() => toggleClaimed(item.id)}
+        onLongPress={() => setSheetItem(item)}
       >
         <Card padded={false} style={styles.itemCard}>
           <View style={styles.itemImageWrap}>
@@ -161,20 +262,14 @@ const WishlistItemScreen = () => {
             ) : null}
           </View>
           <View style={styles.itemBody}>
-            <Text
-              numberOfLines={1}
-              style={[styles.itemName, { color: theme.text }]}
-            >
+            <Text numberOfLines={1} style={[styles.itemName, { color: theme.text }]}>
               {item.name}
             </Text>
             <Text style={[styles.itemPrice, { color: theme.primary }]}>
-              {item.price}
+              {formatRupiah(item.price)}
             </Text>
             {item.details ? (
-              <Text
-                numberOfLines={1}
-                style={[styles.itemDetails, { color: theme.subtitle }]}
-              >
+              <Text numberOfLines={1} style={[styles.itemDetails, { color: theme.subtitle }]}>
                 {item.details}
               </Text>
             ) : null}
@@ -184,13 +279,64 @@ const WishlistItemScreen = () => {
     );
   };
 
+  const renderPoll = (poll) => {
+    const totalVotes = poll.options.reduce((sum, option) => sum + (option.votes || 0), 0);
+    const myVote = myVotes[poll.id];
+    return (
+      <View key={poll.id} style={[styles.pollCard, { backgroundColor: theme.surfaceAlt }]}>
+        <Text style={[styles.pollTitle, { color: theme.text }]}>{poll.title}</Text>
+        {poll.options.map((option, index) => {
+          const share = totalVotes ? Math.round(((option.votes || 0) / totalVotes) * 100) : 0;
+          const picked = myVote === index;
+          return (
+            <TouchableOpacity
+              key={`${poll.id}-${index}`}
+              activeOpacity={0.85}
+              onPress={() => handleVote(poll, index)}
+              style={[styles.pollOption, { borderColor: picked ? theme.primary : theme.border }]}
+            >
+              <View
+                style={[
+                  styles.pollFill,
+                  {
+                    backgroundColor: picked ? theme.primarySoft : theme.chipBg,
+                    width: `${Math.max(share, 4)}%`,
+                  },
+                ]}
+              />
+              <View style={styles.pollOptionRow}>
+                <Icon
+                  name={picked ? 'radio-button-on' : 'radio-button-off'}
+                  size={15}
+                  color={picked ? theme.primary : theme.muted}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.pollOptionText, { color: theme.text }]}
+                >
+                  {option.text}
+                </Text>
+                <Text style={[styles.pollPercent, { color: theme.subtitle }]}>
+                  {share}%
+                </Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+        <Text style={[styles.pollMeta, { color: theme.muted }]}>
+          {totalVotes} suara · {myVote === undefined ? 'ketuk untuk memilih' : 'pilihanmu tersimpan'}
+        </Text>
+      </View>
+    );
+  };
+
   const header = (
     <View>
       <Card style={styles.hero}>
         <View style={styles.heroTop}>
           <View style={{ flex: 1 }}>
             <Badge
-              label={claimedCount > 0 ? `${claimedCount} diklaim` : 'Siap diisi'}
+              label={claimedCount > 0 ? `${claimedCount} dari ${items.length} diklaim` : 'Siap diisi'}
               tone={claimedCount > 0 ? 'primary' : 'neutral'}
               icon="gift-outline"
             />
@@ -200,7 +346,13 @@ const WishlistItemScreen = () => {
             <View style={styles.metaRow}>
               <Icon name="calendar-outline" size={13} color={theme.subtitle} />
               <Text style={[styles.date, { color: theme.subtitle }]}>
-                {wishlistdate || 'Tanpa tanggal'}
+                {formatDateID(wishlistdate)}
+              </Text>
+            </View>
+            <View style={styles.metaRow}>
+              <Icon name="hourglass-outline" size={13} color={theme.primary} />
+              <Text style={[styles.date, { color: theme.primary }]}>
+                {countdownLabel(wishlistdate)}
               </Text>
             </View>
           </View>
@@ -209,6 +361,43 @@ const WishlistItemScreen = () => {
               {items.length}
             </Text>
             <Text style={[styles.itemCountLabel, { color: theme.primary }]}>item</Text>
+          </View>
+        </View>
+
+        <View style={styles.progressRow}>
+          <Text style={[styles.progressLabel, { color: theme.subtitle }]}>Progres klaim</Text>
+          <Text style={[styles.progressValue, { color: theme.text }]}>
+            {Math.round(progress * 100)}%
+          </Text>
+        </View>
+        <View style={[styles.progressTrack, { backgroundColor: theme.chipBg }]}>
+          <View
+            style={[
+              styles.progressFill,
+              { backgroundColor: theme.primary, width: `${Math.round(progress * 100)}%` },
+            ]}
+          />
+        </View>
+
+        <View style={[styles.statsRow, { borderTopColor: theme.border }]}>
+          <View style={styles.stat}>
+            <Text style={[styles.statValue, { color: theme.text }]}>{items.length}</Text>
+            <Text style={[styles.statLabel, { color: theme.subtitle }]}>Total item</Text>
+          </View>
+          <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
+          <View style={styles.stat}>
+            <Text style={[styles.statValue, { color: theme.primary }]}>{claimedCount}</Text>
+            <Text style={[styles.statLabel, { color: theme.subtitle }]}>Diklaim</Text>
+          </View>
+          <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
+          <View style={styles.stat}>
+            <Text
+              numberOfLines={1}
+              style={[styles.statValueSmall, { color: theme.text }]}
+            >
+              {formatRupiah(totalValue)}
+            </Text>
+            <Text style={[styles.statLabel, { color: theme.subtitle }]}>Perkiraan nilai</Text>
           </View>
         </View>
 
@@ -229,7 +418,7 @@ const WishlistItemScreen = () => {
             style={styles.actionButton}
           />
           <TouchableOpacity
-            onPress={() => setModalVisible(true)}
+            onPress={() => setPollModalVisible(true)}
             style={[styles.iconAction, { backgroundColor: theme.accentSoft }]}
           >
             <Icon name="stats-chart-outline" size={18} color={theme.accent} />
@@ -240,16 +429,139 @@ const WishlistItemScreen = () => {
       <View style={styles.sectionRow}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Daftar hadiah</Text>
         <Text style={[styles.sectionHint, { color: theme.subtitle }]}>
-          Ketuk kartu untuk menandai sudah diklaim
+          Ketuk untuk klaim, tahan untuk detail
         </Text>
       </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sortRow}
+      >
+        {SORTS.map((sort) => {
+          const active = sortKey === sort.key;
+          return (
+            <TouchableOpacity
+              key={sort.key}
+              activeOpacity={0.85}
+              onPress={() => setSortKey(sort.key)}
+              style={[
+                styles.sortChip,
+                {
+                  backgroundColor: active ? theme.primary : theme.chipBg,
+                  borderColor: active ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Icon name={sort.icon} size={13} color={active ? theme.primaryText : theme.chipText} />
+              <Text
+                style={[
+                  styles.sortText,
+                  { color: active ? theme.primaryText : theme.chipText },
+                ]}
+              >
+                {sort.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
     </View>
   );
+
+  const footer = (
+    <View>
+      <Card style={styles.block}>
+        <View style={styles.blockHeader}>
+          <Icon name="stats-chart-outline" size={18} color={theme.accent} />
+          <Text style={[styles.blockTitle, { color: theme.text }]}>Polling hadiah</Text>
+          <Text style={[styles.blockCount, { color: theme.subtitle }]}>{polls.length}</Text>
+        </View>
+
+        {polls.length === 0 ? (
+          <Text style={[styles.noComments, { color: theme.subtitle }]}>
+            Belum ada polling. Buat polling supaya teman bisa memilih hadiah favorit.
+          </Text>
+        ) : (
+          polls.map(renderPoll)
+        )}
+
+        <Button
+          compact
+          variant="secondary"
+          title="Buat polling baru"
+          icon="add"
+          onPress={() => setPollModalVisible(true)}
+          style={styles.pollButton}
+        />
+      </Card>
+
+      <Card style={styles.commentsSection}>
+        <View style={styles.blockHeader}>
+          <Icon name="chatbubbles-outline" size={18} color={theme.accent} />
+          <Text style={[styles.blockTitle, { color: theme.text }]}>Komentar</Text>
+          <Text style={[styles.blockCount, { color: theme.subtitle }]}>{comments.length}</Text>
+        </View>
+
+        {comments.length === 0 ? (
+          <Text style={[styles.noComments, { color: theme.subtitle }]}>
+            Belum ada komentar. Mulai diskusi soal hadiah ini.
+          </Text>
+        ) : (
+          comments.map((comment, index) => (
+            <View
+              key={index}
+              style={[styles.commentItem, { backgroundColor: theme.surfaceAlt }]}
+            >
+              <View style={[styles.commentAvatar, { backgroundColor: theme.primarySoft }]}>
+                <Icon name="person" size={13} color={theme.primary} />
+              </View>
+              <Text style={[styles.commentText, { color: theme.text }]}>{comment}</Text>
+            </View>
+          ))
+        )}
+
+        <View style={styles.commentInputRow}>
+          <TextInput
+            style={[
+              styles.commentInput,
+              {
+                borderColor: theme.border,
+                color: theme.text,
+                backgroundColor: theme.inputBg,
+              },
+            ]}
+            placeholder="Tulis komentar..."
+            placeholderTextColor={theme.muted}
+            value={newComment}
+            onChangeText={setNewComment}
+          />
+          <TouchableOpacity
+            style={[styles.commentButton, { backgroundColor: theme.primary }]}
+            onPress={() => {
+              if (newComment.trim() !== '') {
+                setComments((prev) => {
+                  const next = [...prev, newComment.trim()];
+                  persistComments(next);
+                  return next;
+                });
+                setNewComment('');
+              }
+            }}
+          >
+            <Icon name="send" size={16} color={theme.primaryText} />
+          </TouchableOpacity>
+        </View>
+      </Card>
+    </View>
+  );
+
+  const sheetClaimed = sheetItem ? isClaimed(sheetItem) : false;
 
   return (
     <Screen padded={false}>
       <FlatList
-        data={items}
+        data={visibleItems}
         renderItem={renderGridItem}
         keyExtractor={(item) => item.id.toString()}
         numColumns={2}
@@ -273,83 +585,20 @@ const WishlistItemScreen = () => {
             ) : (
               <EmptyState
                 icon="gift-outline"
-                title="Belum ada hadiah di sini"
-                message="Tambahkan item pertama supaya teman tahu apa yang kamu inginkan."
+                title={sortKey === 'open' ? 'Semua item sudah diklaim' : 'Belum ada hadiah di sini'}
+                message={
+                  sortKey === 'open'
+                    ? 'Hebat! Tidak ada item yang menunggu diklaim.'
+                    : 'Tambahkan item pertama supaya teman tahu apa yang kamu inginkan.'
+                }
                 action={
-                  <Button
-                    compact
-                    title="Tambah item"
-                    icon="add"
-                    onPress={handleAddItem}
-                  />
+                  <Button compact title="Tambah item" icon="add" onPress={handleAddItem} />
                 }
               />
             )}
           </View>
         }
-        ListFooterComponent={
-          <Card style={styles.commentsSection}>
-            <View style={styles.commentsHeader}>
-              <Icon name="chatbubbles-outline" size={18} color={theme.accent} />
-              <Text style={[styles.commentsTitle, { color: theme.text }]}>
-                Komentar
-              </Text>
-              <Text style={[styles.commentsCount, { color: theme.subtitle }]}>
-                {comments.length}
-              </Text>
-            </View>
-
-            {comments.length === 0 ? (
-              <Text style={[styles.noComments, { color: theme.subtitle }]}>
-                Belum ada komentar. Mulai diskusi soal hadiah ini.
-              </Text>
-            ) : (
-              comments.map((c, i) => (
-                <View
-                  key={i}
-                  style={[styles.commentItem, { backgroundColor: theme.surfaceAlt }]}
-                >
-                  <View style={[styles.commentAvatar, { backgroundColor: theme.primarySoft }]}>
-                    <Icon name="person" size={13} color={theme.primary} />
-                  </View>
-                  <Text style={[styles.commentText, { color: theme.text }]}>{c}</Text>
-                </View>
-              ))
-            )}
-
-            <View style={styles.commentInputRow}>
-              <TextInput
-                style={[
-                  styles.commentInput,
-                  {
-                    borderColor: theme.border,
-                    color: theme.text,
-                    backgroundColor: theme.inputBg,
-                  },
-                ]}
-                placeholder="Tulis komentar..."
-                placeholderTextColor={theme.muted}
-                value={newComment}
-                onChangeText={setNewComment}
-              />
-              <TouchableOpacity
-                style={[styles.commentButton, { backgroundColor: theme.primary }]}
-                onPress={() => {
-                  if (newComment.trim() !== '') {
-                    setComments((prev) => {
-                      const next = [...prev, newComment.trim()];
-                      persistComments(next);
-                      return next;
-                    });
-                    setNewComment('');
-                  }
-                }}
-              >
-                <Icon name="send" size={16} color={theme.primaryText} />
-              </TouchableOpacity>
-            </View>
-          </Card>
-        }
+        ListFooterComponent={footer}
       />
 
       <TouchableOpacity
@@ -363,8 +612,90 @@ const WishlistItemScreen = () => {
       <Modal
         animationType="fade"
         transparent
-        visible={modalVisible}
-        onRequestClose={() => setModalVisible(false)}
+        visible={Boolean(sheetItem)}
+        onRequestClose={() => setSheetItem(null)}
+      >
+        <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+            <View style={styles.sheetHandle} />
+            {sheetItem ? (
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <View style={styles.sheetHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.sheetTitle, { color: theme.text }]}>
+                      {sheetItem.name}
+                    </Text>
+                    <Text style={[styles.sheetPrice, { color: theme.primary }]}>
+                      {formatRupiah(sheetItem.price)}
+                    </Text>
+                  </View>
+                  <Badge
+                    label={sheetClaimed ? 'Diklaim' : 'Belum diklaim'}
+                    tone={sheetClaimed ? 'primary' : 'neutral'}
+                    icon={sheetClaimed ? 'checkmark-circle-outline' : 'gift-outline'}
+                  />
+                </View>
+
+                {sheetItem.targetPrice ? (
+                  <View style={[styles.detailRow, { borderColor: theme.border }]}>
+                    <Icon name="pricetag-outline" size={15} color={theme.subtitle} />
+                    <Text style={[styles.detailText, { color: theme.subtitle }]}>
+                      Target harga {formatRupiah(sheetItem.targetPrice)}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {sheetItem.details ? (
+                  <View style={[styles.detailBox, { backgroundColor: theme.surfaceAlt }]}>
+                    <Text style={[styles.detailText, { color: theme.text }]}>
+                      {sheetItem.details}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Button
+                  title={sheetClaimed ? 'Batalkan klaim' : 'Tandai sudah diklaim'}
+                  icon={sheetClaimed ? 'close-circle-outline' : 'checkmark-circle-outline'}
+                  onPress={() => toggleClaimed(sheetItem.id)}
+                  style={styles.sheetAction}
+                />
+
+                {sheetItem.link ? (
+                  <Button
+                    variant="secondary"
+                    title="Buka link produk"
+                    icon="open-outline"
+                    onPress={() => openLink(sheetItem.link)}
+                    style={styles.sheetAction}
+                  />
+                ) : null}
+
+                <Button
+                  variant="danger"
+                  title="Hapus item"
+                  icon="trash-outline"
+                  loading={busyItemId === sheetItem.id}
+                  onPress={() => handleDeleteItem(sheetItem)}
+                  style={styles.sheetAction}
+                />
+
+                <Button
+                  variant="ghost"
+                  title="Tutup"
+                  onPress={() => setSheetItem(null)}
+                  style={styles.sheetGhost}
+                />
+              </ScrollView>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={pollModalVisible}
+        onRequestClose={() => setPollModalVisible(false)}
       >
         <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
           <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
@@ -373,41 +704,40 @@ const WishlistItemScreen = () => {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              <Text style={[styles.sheetTitle, { color: theme.text }]}>
-                Buat polling hadiah
-              </Text>
+              <Text style={[styles.sheetTitle, { color: theme.text }]}>Buat polling hadiah</Text>
               <Text style={[styles.sheetSubtitle, { color: theme.subtitle }]}>
                 Kumpulkan pendapat teman tentang hadiah yang paling cocok.
               </Text>
               <Field
                 label="Judul polling"
                 icon="podium-outline"
-                placeholder={wishlisttitle}
-                value={wishlisttitle}
-                editable={false}
+                placeholder={`Contoh: Hadiah ${wishlisttitle}`}
+                value={pollTitle}
+                onChangeText={setPollTitle}
               />
-              {options.map((option, index) => (
+              {pollOptions.map((option, index) => (
                 <Field
                   key={index}
                   label={`Opsi ${index + 1}`}
-                  placeholder={`Option ${index + 1}`}
+                  placeholder={`Pilihan ${index + 1}`}
                   value={option}
                   onChangeText={(text) => {
-                    const newOptions = [...options];
-                    newOptions[index] = text;
-                    setOptions(newOptions);
+                    const next = [...pollOptions];
+                    next[index] = text;
+                    setPollOptions(next);
                   }}
                 />
               ))}
               <Button
                 title="Simpan polling"
                 icon="checkmark-circle-outline"
-                onPress={handleSave}
+                loading={savingPoll}
+                onPress={handleSavePoll}
               />
               <Button
                 variant="ghost"
                 title="Tutup"
-                onPress={() => setModalVisible(false)}
+                onPress={() => setPollModalVisible(false)}
                 style={styles.sheetGhost}
               />
             </ScrollView>
@@ -431,7 +761,7 @@ const styles = StyleSheet.create({
     lineHeight: 30,
   },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xxs },
-  date: { fontSize: 12, marginLeft: 5 },
+  date: { fontSize: 12, marginLeft: 5, fontWeight: '600' },
   itemCount: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -442,11 +772,30 @@ const styles = StyleSheet.create({
   },
   itemCountValue: { fontSize: 20, fontWeight: '800' },
   itemCountLabel: { fontSize: 10, fontWeight: '600' },
-  actionsRow: {
+  progressRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginTop: spacing.md,
+    marginBottom: 6,
   },
+  progressLabel: { fontSize: 11, fontWeight: '600' },
+  progressValue: { fontSize: 11, fontWeight: '800' },
+  progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  progressFill: { height: 8, borderRadius: 4 },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+  },
+  stat: { flex: 1, alignItems: 'center' },
+  statValue: { fontSize: 18, fontWeight: '800' },
+  statValueSmall: { fontSize: 13, fontWeight: '800' },
+  statLabel: { fontSize: 10, marginTop: 2, fontWeight: '500' },
+  statDivider: { width: 1, height: 24 },
+  actionsRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.md },
   actionButton: { flex: 1, marginRight: spacing.xs },
   iconAction: {
     width: 40,
@@ -458,6 +807,17 @@ const styles = StyleSheet.create({
   sectionRow: { marginBottom: spacing.sm },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
   sectionHint: { fontSize: 11, marginTop: 2 },
+  sortRow: { paddingBottom: spacing.md },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    marginRight: spacing.xs,
+  },
+  sortText: { fontSize: 12, fontWeight: '700', marginLeft: 5 },
   gridItem: { flex: 1, marginBottom: spacing.md },
   itemCard: { overflow: 'hidden' },
   itemImageWrap: { position: 'relative' },
@@ -497,14 +857,30 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   },
-  commentsSection: { marginTop: spacing.xs, marginBottom: spacing.lg },
-  commentsHeader: {
+  block: { marginTop: spacing.xs, marginBottom: spacing.md },
+  blockHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm },
+  blockTitle: { fontSize: 16, fontWeight: '700', marginLeft: 6, flex: 1 },
+  blockCount: { fontSize: 12, fontWeight: '600' },
+  pollCard: { borderRadius: radius.md, padding: spacing.sm, marginBottom: spacing.sm },
+  pollTitle: { fontSize: 14, fontWeight: '700', marginBottom: spacing.xs },
+  pollOption: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    marginBottom: 6,
+    overflow: 'hidden',
+  },
+  pollFill: { ...StyleSheet.absoluteFillObject },
+  pollOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.sm,
+    paddingVertical: 9,
+    paddingHorizontal: spacing.xs,
   },
-  commentsTitle: { fontSize: 16, fontWeight: '700', marginLeft: 6, flex: 1 },
-  commentsCount: { fontSize: 12, fontWeight: '600' },
+  pollOptionText: { fontSize: 13, fontWeight: '600', flex: 1, marginLeft: 6 },
+  pollPercent: { fontSize: 12, fontWeight: '700' },
+  pollMeta: { fontSize: 10, marginTop: 2 },
+  pollButton: { marginTop: spacing.xs },
+  commentsSection: { marginBottom: spacing.lg },
   noComments: { fontSize: 12, marginBottom: spacing.sm, lineHeight: 18 },
   commentItem: {
     flexDirection: 'row',
@@ -522,11 +898,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.xs,
   },
   commentText: { fontSize: 13, flex: 1 },
-  commentInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.sm,
-  },
+  commentInputRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm },
   commentInput: {
     flex: 1,
     borderWidth: 1,
@@ -559,8 +931,20 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: spacing.md,
   },
+  sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.sm },
   sheetTitle: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
+  sheetPrice: { fontSize: 15, fontWeight: '800', marginTop: 3 },
   sheetSubtitle: { fontSize: 13, marginTop: 4, marginBottom: spacing.md, lineHeight: 19 },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    borderBottomWidth: 1,
+    marginBottom: spacing.sm,
+  },
+  detailText: { fontSize: 13, marginLeft: 6, flex: 1, lineHeight: 19 },
+  detailBox: { borderRadius: radius.sm, padding: spacing.sm, marginBottom: spacing.sm },
+  sheetAction: { marginTop: spacing.xs },
   sheetGhost: { marginTop: spacing.xs },
 });
 
