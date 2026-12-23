@@ -15,6 +15,9 @@ import { useAuth } from '../Context/AuthContext';
 import { useTheme } from '../Context/ThemeContext';
 import CreateItemWishlistScreen from '../Screen/CreateItemWishlistScreen';
 import WishlistScreen from '../Screen/ButtonWishlist';
+import JoinWishlistScreen from '../Screen/JoinWishlistScreen';
+import StatsScreen from '../Screen/StatsScreen';
+import SearchScreen from '../Screen/SearchScreen';
 import Logo from '../Components/ui/Logo';
 import { spacing } from '../Utils/theme';
 
@@ -105,6 +108,21 @@ const MainNavigator = () => {
               options={{ title: 'Tambah Item' }}
               name="CreateItem-Wishlist"
               component={CreateItemWishlistScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Gabung Wishlist' }}
+              name="Join-Wishlist"
+              component={JoinWishlistScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Statistik' }}
+              name="Stats"
+              component={StatsScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Cari Hadiah' }}
+              name="Search"
+              component={SearchScreen}
             />
           </>
         ) : isLoggedIn && user.hasSetUsername ? (

@@ -23,6 +23,13 @@ import {
   createPoll,
   getPolls,
   votePoll,
+  claimItem,
+  unclaimItem,
+  addComment,
+  getComments,
+  getActivity,
+  ensureInviteCode,
+  getMyProfile,
 } from '../Services';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
@@ -51,9 +58,13 @@ const WishlistItemScreen = () => {
   const [polls, setPolls] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [claimedItems, setClaimedItems] = useState({});
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+  const [activity, setActivity] = useState([]);
+  const [inviteCode, setInviteCode] = useState('');
+  const [myProfile, setMyProfile] = useState(null);
+  const [claimBusyId, setClaimBusyId] = useState(null);
   const [sortKey, setSortKey] = useState('newest');
   const [sheetItem, setSheetItem] = useState(null);
   const [pollModalVisible, setPollModalVisible] = useState(false);
@@ -79,12 +90,23 @@ const WishlistItemScreen = () => {
     setPolls(data && data.data ? data.data : []);
   };
 
+  const fetchComments = async () => {
+    const data = await getComments(wishlistId);
+    setComments(data && data.data ? data.data : []);
+  };
+
+  const fetchActivity = async () => {
+    const data = await getActivity(wishlistId);
+    setActivity(data && data.data ? data.data : []);
+  };
+
+  const loadInviteCode = async () => {
+    const result = await ensureInviteCode(wishlistId);
+    if (result && result.success) setInviteCode(result.code);
+  };
+
   const loadLocalState = async () => {
     try {
-      const claimedRaw = await AsyncStorage.getItem(`claimed_${wishlistId}`);
-      if (claimedRaw) setClaimedItems(JSON.parse(claimedRaw));
-      const commentsRaw = await AsyncStorage.getItem(`comments_${wishlistId}`);
-      if (commentsRaw) setComments(JSON.parse(commentsRaw));
       const votesRaw = await AsyncStorage.getItem(`pollVotes_${wishlistId}`);
       if (votesRaw) setMyVotes(JSON.parse(votesRaw));
     } catch (e) {
@@ -95,7 +117,13 @@ const WishlistItemScreen = () => {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([fetchItems(), fetchPolls(), loadLocalState()]);
+      await Promise.all([
+        fetchItems(),
+        fetchPolls(),
+        fetchComments(),
+        fetchActivity(),
+        loadLocalState(),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -104,35 +132,49 @@ const WishlistItemScreen = () => {
   useEffect(() => {
     fetchItems();
     fetchPolls();
+    fetchComments();
+    fetchActivity();
     loadLocalState();
+    loadInviteCode();
+    getMyProfile().then((profile) => setMyProfile(profile));
   }, [wishlistId]);
 
   useFocusEffect(
     React.useCallback(() => {
       fetchItems();
       fetchPolls();
+      fetchComments();
+      fetchActivity();
     }, [wishlistId])
   );
 
-  const persistClaimed = async (next) => {
-    try {
-      await AsyncStorage.setItem(`claimed_${wishlistId}`, JSON.stringify(next));
-    } catch (e) {}
-  };
-  const persistComments = async (next) => {
-    try {
-      await AsyncStorage.setItem(`comments_${wishlistId}`, JSON.stringify(next));
-    } catch (e) {}
-  };
+  const isClaimed = (item) => Boolean(item.claimedBy);
 
-  const isClaimed = (item) => Boolean(claimedItems[item.id] || item.claimedBy);
-
-  const toggleClaimed = (id) => {
-    setClaimedItems((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      persistClaimed(next);
-      return next;
-    });
+  const toggleClaimed = async (item) => {
+    if (!item || claimBusyId) return;
+    const claimed = Boolean(item.claimedBy);
+    const optimistic = {
+      ...item,
+      claimedBy: claimed ? null : (myProfile ? myProfile.userId : 'me'),
+      claimedByName: claimed ? '' : (myProfile ? myProfile.name : 'Kamu'),
+    };
+    setClaimBusyId(item.id);
+    setItems((prev) => prev.map((entry) => (entry.id === item.id ? optimistic : entry)));
+    setSheetItem((prev) => (prev && prev.id === item.id ? optimistic : prev));
+    try {
+      if (claimed) {
+        await unclaimItem(wishlistId, item.id);
+      } else {
+        await claimItem(wishlistId, item.id);
+      }
+      await fetchActivity();
+    } catch (error) {
+      console.error('Failed to update claim:', error);
+      setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
+      setSheetItem((prev) => (prev && prev.id === item.id ? item : prev));
+    } finally {
+      setClaimBusyId(null);
+    }
   };
 
   const claimedCount = items.filter(isClaimed).length;
@@ -226,7 +268,7 @@ const WishlistItemScreen = () => {
       return list.sort((a, b) => parseNumber(b.price) - parseNumber(a.price));
     }
     return list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-  }, [items, sortKey, claimedItems]);
+  }, [items, sortKey]);
 
   const renderGridItem = ({ item }) => {
     const claimed = isClaimed(item);
@@ -235,7 +277,7 @@ const WishlistItemScreen = () => {
       <TouchableOpacity
         activeOpacity={0.9}
         style={styles.gridItem}
-        onPress={() => toggleClaimed(item.id)}
+        onPress={() => toggleClaimed(item)}
         onLongPress={() => setSheetItem(item)}
       >
         <Card padded={false} style={styles.itemCard}>
@@ -258,6 +300,11 @@ const WishlistItemScreen = () => {
                     Diklaim
                   </Text>
                 </View>
+                {item.claimedByName ? (
+                  <Text style={styles.claimedBy} numberOfLines={1}>
+                    {item.claimedByName}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -277,6 +324,48 @@ const WishlistItemScreen = () => {
         </Card>
       </TouchableOpacity>
     );
+  };
+
+  const handleSendComment = async () => {
+    const text = newComment.trim();
+    if (!text || sendingComment) return;
+    setSendingComment(true);
+    setNewComment('');
+    try {
+      const result = await addComment(wishlistId, text);
+      if (result && result.data) {
+        setComments((prev) => [...prev, result.data]);
+      }
+      await fetchActivity();
+    } catch (error) {
+      console.error('Failed to send comment:', error);
+      setNewComment(text);
+    } finally {
+      setSendingComment(false);
+    }
+  };
+
+  const handleShareInvite = async () => {
+    if (!inviteCode) return;
+    try {
+      await Share.share({
+        title: `Undangan ${wishlisttitle}`,
+        message: `Gabung ke wishlist "${wishlisttitle}" di Gifty\nKode undangan: ${inviteCode}\n\nBuka Gifty → Gabung wishlist → masukkan kode di atas.`,
+      });
+    } catch (error) {
+      console.error('Failed to share invite:', error);
+    }
+  };
+
+  const ACTIVITY_ICONS = {
+    create: 'sparkles-outline',
+    item: 'gift-outline',
+    claim: 'checkmark-circle-outline',
+    unclaim: 'close-circle-outline',
+    comment: 'chatbubble-ellipses-outline',
+    poll: 'stats-chart-outline',
+    join: 'people-outline',
+    info: 'ellipse-outline',
   };
 
   const renderPoll = (poll) => {
@@ -426,6 +515,26 @@ const WishlistItemScreen = () => {
         </View>
       </Card>
 
+      <Card style={styles.inviteCard}>
+        <View style={styles.blockHeader}>
+          <Icon name="key-outline" size={18} color={theme.accent} />
+          <Text style={[styles.blockTitle, { color: theme.text }]}>Kode undangan</Text>
+          <TouchableOpacity onPress={handleShareInvite} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Icon name="share-social-outline" size={17} color={theme.accent} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.inviteRow}>
+          <View style={[styles.inviteCodeBox, { backgroundColor: theme.accentSoft, borderColor: theme.accent }]}>
+            <Text style={[styles.inviteCode, { color: theme.accent }]}>
+              {inviteCode || '······'}
+            </Text>
+          </View>
+          <Text style={[styles.inviteHint, { color: theme.subtitle }]}>
+            Bagikan kode ini supaya teman bisa ikut mengelola wishlist tanpa perlu tahu akunmu.
+          </Text>
+        </View>
+      </Card>
+
       <View style={styles.sectionRow}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Daftar hadiah</Text>
         <Text style={[styles.sectionHint, { color: theme.subtitle }]}>
@@ -469,8 +578,57 @@ const WishlistItemScreen = () => {
     </View>
   );
 
+  const timeAgo = (value) => {
+    const millis = toMillis(value);
+    if (!millis) return 'baru saja';
+    const diff = Date.now() - millis;
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return 'baru saja';
+    if (minutes < 60) return `${minutes} menit lalu`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} jam lalu`;
+    const days = Math.floor(hours / 24);
+    if (days < 30) return `${days} hari lalu`;
+    return formatDateID(new Date(millis));
+  };
+
   const footer = (
     <View>
+      <Card style={styles.block}>
+        <View style={styles.blockHeader}>
+          <Icon name="pulse-outline" size={18} color={theme.primary} />
+          <Text style={[styles.blockTitle, { color: theme.text }]}>Aktivitas terbaru</Text>
+          <Text style={[styles.blockCount, { color: theme.subtitle }]}>{activity.length}</Text>
+        </View>
+
+        {activity.length === 0 ? (
+          <Text style={[styles.noComments, { color: theme.subtitle }]}>
+            Belum ada aktivitas. Klaim hadiah atau tulis komentar untuk memulai jejak.
+          </Text>
+        ) : (
+          activity.map((entry) => (
+            <View key={entry.id} style={styles.activityRow}>
+              <View style={[styles.activityDot, { backgroundColor: theme.primarySoft }]}>
+                <Icon
+                  name={ACTIVITY_ICONS[entry.type] || ACTIVITY_ICONS.info}
+                  size={13}
+                  color={theme.primary}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.activityText, { color: theme.text }]}>
+                  <Text style={{ fontWeight: '700' }}>{entry.actorName || 'Seseorang'}</Text>{' '}
+                  {entry.message}
+                </Text>
+                <Text style={[styles.activityTime, { color: theme.muted }]}>
+                  {timeAgo(entry.createdAt)}
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+      </Card>
+
       <Card style={styles.block}>
         <View style={styles.blockHeader}>
           <Icon name="stats-chart-outline" size={18} color={theme.accent} />
@@ -508,15 +666,20 @@ const WishlistItemScreen = () => {
             Belum ada komentar. Mulai diskusi soal hadiah ini.
           </Text>
         ) : (
-          comments.map((comment, index) => (
+          comments.map((comment) => (
             <View
-              key={index}
+              key={comment.id}
               style={[styles.commentItem, { backgroundColor: theme.surfaceAlt }]}
             >
               <View style={[styles.commentAvatar, { backgroundColor: theme.primarySoft }]}>
                 <Icon name="person" size={13} color={theme.primary} />
               </View>
-              <Text style={[styles.commentText, { color: theme.text }]}>{comment}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.commentAuthor, { color: theme.subtitle }]}>
+                  {comment.authorName || 'Pengguna'}
+                </Text>
+                <Text style={[styles.commentText, { color: theme.text }]}>{comment.text}</Text>
+              </View>
             </View>
           ))
         )}
@@ -535,21 +698,18 @@ const WishlistItemScreen = () => {
             placeholderTextColor={theme.muted}
             value={newComment}
             onChangeText={setNewComment}
+            onSubmitEditing={handleSendComment}
           />
           <TouchableOpacity
             style={[styles.commentButton, { backgroundColor: theme.primary }]}
-            onPress={() => {
-              if (newComment.trim() !== '') {
-                setComments((prev) => {
-                  const next = [...prev, newComment.trim()];
-                  persistComments(next);
-                  return next;
-                });
-                setNewComment('');
-              }
-            }}
+            onPress={handleSendComment}
+            disabled={sendingComment}
           >
-            <Icon name="send" size={16} color={theme.primaryText} />
+            {sendingComment ? (
+              <ActivityIndicator size="small" color={theme.primaryText} />
+            ) : (
+              <Icon name="send" size={16} color={theme.primaryText} />
+            )}
           </TouchableOpacity>
         </View>
       </Card>
@@ -656,9 +816,15 @@ const WishlistItemScreen = () => {
                 <Button
                   title={sheetClaimed ? 'Batalkan klaim' : 'Tandai sudah diklaim'}
                   icon={sheetClaimed ? 'close-circle-outline' : 'checkmark-circle-outline'}
-                  onPress={() => toggleClaimed(sheetItem.id)}
+                  onPress={() => toggleClaimed(sheetItem)}
                   style={styles.sheetAction}
                 />
+
+                {sheetItem.claimedByName ? (
+                  <Text style={[styles.sheetSubtitle, { color: theme.subtitle }]}>
+                    Diklaim oleh {sheetItem.claimedByName}
+                  </Text>
+                ) : null}
 
                 {sheetItem.link ? (
                   <Button
@@ -837,6 +1003,37 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   claimedText: { fontSize: 11, fontWeight: '700', marginLeft: 4 },
+  claimedBy: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 5,
+    maxWidth: '90%',
+    textAlign: 'center',
+  },
+  inviteCard: { marginBottom: spacing.lg },
+  inviteRow: { flexDirection: 'row', alignItems: 'center' },
+  inviteCodeBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    marginRight: spacing.sm,
+  },
+  inviteCode: { fontSize: 20, fontWeight: '800', letterSpacing: 4 },
+  inviteHint: { fontSize: 11, flex: 1, lineHeight: 16 },
+  activityRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.xs },
+  activityDot: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.xs,
+  },
+  activityText: { fontSize: 12, lineHeight: 17 },
+  activityTime: { fontSize: 10, marginTop: 1 },
+  commentAuthor: { fontSize: 10, fontWeight: '700', marginBottom: 1 },
   itemBody: { padding: spacing.sm },
   itemName: { fontSize: 14, fontWeight: '700' },
   itemPrice: { fontSize: 13, fontWeight: '700', marginTop: 2 },

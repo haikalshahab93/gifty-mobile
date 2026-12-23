@@ -16,7 +16,15 @@ service cloud.firestore {
     match /wishlists/{wishlistId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if isSignedIn() &&
+      // Owner dan kolaborator boleh mengubah isi wishlist. User lain hanya boleh
+      // menambahkan dirinya sendiri ke `collaborators` (jalur "gabung lewat kode").
+      allow update: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        request.auth.uid in resource.data.collaborators ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaborators']) &&
+         request.auth.uid in request.resource.data.collaborators)
+      );
+      allow delete: if isSignedIn() &&
         (resource.data.ownerId == request.auth.uid ||
          request.auth.uid in resource.data.collaborators);
 
@@ -34,6 +42,13 @@ service cloud.firestore {
       match /polls/{pollId} {
         allow read: if isSignedIn();
         allow create, update, delete: if isSignedIn();
+      }
+
+      match /activity/{activityId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && request.resource.data.actorId == request.auth.uid;
+        allow delete: if isSignedIn() &&
+          (get(/databases/$(database)/documents/wishlists/$(wishlistId)).data.ownerId == request.auth.uid);
       }
     }
   }

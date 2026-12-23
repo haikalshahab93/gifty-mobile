@@ -16,11 +16,16 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | Wishlist | Buat wishlist dengan tanggal, kategori, privasi, dan kolaborator |
 | Item hadiah | Nama, link produk, harga, target harga, badge "Good price" |
 | Detail item | Tahan kartu item: lihat harga, target, catatan, buka link produk, hapus item |
-| Klaim | Tandai item sudah diklaim orang lain, lengkap dengan progres dan persentase |
+| Klaim | Tandai item sudah diklaim; status, nama pengklaim, dan waktunya tersimpan di Firestore |
 | Ringkasan | Total item, jumlah diklaim, dan perkiraan nilai hadiah per wishlist |
+| Aktivitas | Timeline siapa menambahkan hadiah, mengklaim, berkomentar, atau membuat polling |
+| Kode undangan | Setiap wishlist punya kode enam karakter untuk mengajak kolaborator |
+| Gabung wishlist | Layar khusus untuk masuk ke wishlist lewat kode undangan |
+| Dasbor statistik | Total nilai hadiah, progres klaim, hemat harga, grafik kategori, dan nilai per wishlist |
+| Pencarian global | Cari judul wishlist, kategori, nama hadiah, dan catatan sekaligus dari tombol kaca pembesar di profil |
 | Urutkan item | Terbaru, termurah, termahal, atau hanya yang belum diklaim |
 | Kolaborator | Wishlist bisa dibagikan & diakses kolaborator |
-| Komentar | Diskusi di dalam wishlist |
+| Komentar | Diskusi di dalam wishlist, tersimpan di Firestore lengkap dengan nama penulis |
 | Polling | Buat polling, pilih opsi, suara tersimpan di Firestore |
 | Edit wishlist | Ubah judul, tanggal, kategori, dan deskripsi dari menu wishlist |
 | Tandai selesai | Tutup wishlist yang sudah selesai, bisa dibuka lagi |
@@ -121,6 +126,37 @@ Build web statis:
 ```bash
 npx expo export:web      # hasil ada di folder web-build/
 ```
+
+Build APK Android (butuh JDK 17 + Android SDK + NDK):
+
+```bash
+npx expo prebuild --platform android   # buat folder android/ dari app.json
+node scripts/patch-android-gradle.js   # perbaiki path codegen & Expo CLI di build.gradle
+cd android
+./gradlew assembleRelease              # APK: android/app/build/outputs/apk/release/app-release.apk
+```
+
+`scripts/patch-android-gradle.js` wajib dijalankan setiap habis `expo prebuild`. Template Android memakai
+`require.resolve('@react-native/codegen/package.json')`, yang gagal kalau paket itu terpasang bersarang di
+dalam `node_modules/react-native/node_modules` (atau karena field `exports` di package.json-nya).
+Skrip itu mengganti baris `codegenDir` dan `cliFile` dengan pencarian path yang aman di semua layout.
+
+Kalau NDK versi template (`23.1.7779620`) belum terpasang dan tidak bisa diunduh, ganti baris
+`ndkVersion` di `android/build.gradle` dengan NDK yang ada di `$ANDROID_HOME/ndk`, misalnya `27.1.12297006`.
+Build tetap berjalan; Android akan menampilkan peringatan ABI `riscv64` yang bisa diabaikan.
+
+Jangan build dari folder yang path-nya sangat panjang di Windows: jalur prefab CMake bisa melewati batas
+260 karakter dan build gagal dengan pesan `ninja: error: manifest 'build.ninja' still dirty after 100 tries`.
+Build dari folder pendek (mis. `C:\gb`) atau aktifkan long paths di Windows.
+
+APK release di atas ditandatangani dengan debug keystore supaya bisa langsung dipasang untuk uji coba. Untuk rilis Play Store, ganti `signingConfigs` di `android/app/build.gradle` dengan keystore milik sendiri.
+
+### APK otomatis lewat GitHub Actions
+
+Workflow `.github/workflows/android-apk.yml` membangun APK di setiap push ke `main`/`master` (juga bisa
+dijalankan manual dari tab **Actions → Build APK Android → Run workflow**). Hasilnya bisa diunduh di tab
+**Actions → run terakhir → Artifacts → gifty-apk**. Kalau push tag `v*` (mis. `git tag v2.1.0 && git push --tags`),
+APK-nya juga otomatis dilampirkan ke halaman Release.
 
 ---
 
@@ -227,6 +263,8 @@ hasSetPayment? ── tidak ──▶ SetupPayment (metode pembayaran)
         │ ya
         ▼
 Profile ─▶ History ─▶ Button-Wishlist ─▶ Wishlist-Item
+        ─▶ Stats (dasbor statistik)
+        ─▶ Join-Wishlist (gabung lewat kode undangan)
                      Create-Wishlist ─▶ CreateItem-Wishlist
 ```
 
@@ -241,23 +279,29 @@ users/{uid}
 
 wishlists/{wishlistId}
   ownerId, title, eventDate, description, type,
-  collaborators[], category, privacy, createdAt
+  collaborators[], category, privacy, inviteCode, createdAt
   │
   ├── items/{itemId}
-  │     name, details, price, targetPrice, link, claimedBy, createdAt
+  │     name, details, price, targetPrice, link,
+  │     claimedBy, claimedByName, claimedAt, createdAt
   ├── comments/{commentId}
-  │     userId, text, createdAt
-  └── polls/{pollId}
-        title, options[], createdBy, createdAt
+  │     userId, authorName, text, createdAt
+  ├── polls/{pollId}
+  │     title, options[], createdBy, createdAt
+  └── activity/{activityId}
+        type (create|item|claim|unclaim|comment|poll|join),
+        message, actorId, actorName, createdAt
 ```
 
 Akses data lewat `App/Services/index.js`:
 
 `registerUser`, `loginUser`, `logoutUser`, `checkLoginStatus`, `fetchData`, `getAllUser`,
-`updateUsernameInDatabase`, `updatePaymentInDatabase`,
-`fetchWishlist`, `createWishlist`, `deleteWishlist`,
-`createItemWishlist`, `getAllItemWishlist`,
-`claimItem`, `addComment`, `getComments`, `createPoll`
+`updateUsernameInDatabase`, `updatePaymentInDatabase`, `getMyProfile`, `getUserProfile`,
+`fetchWishlist`, `createWishlist`, `updateWishlist`, `deleteWishlist`, `getWishlistById`,
+`createItemWishlist`, `getAllItemWishlist`, `deleteItemWishlist`,
+`claimItem`, `unclaimItem`, `addComment`, `getComments`, `createPoll`, `getPolls`, `votePoll`,
+`logActivity`, `getActivity`, `ensureInviteCode`, `joinWishlistByCode`,
+`getStatsOverview`, `searchEverything`
 
 ---
 
@@ -266,10 +310,11 @@ Akses data lewat `App/Services/index.js`:
 | Path | Baca | Tulis |
 | --- | --- | --- |
 | `users/{uid}` | semua user login | hanya pemilik `uid` |
-| `wishlists/{id}` | semua user login | pembuat (`ownerId`) atau kolaborator |
+| `wishlists/{id}` | semua user login | pembuat (`ownerId`) atau kolaborator; user lain hanya boleh menambahkan dirinya ke `collaborators` (gabung lewat kode) |
 | `wishlists/{id}/items` | semua user login | semua user login (klaim) |
 | `wishlists/{id}/comments` | semua user login | pembuat komentar |
 | `wishlists/{id}/polls` | semua user login | semua user login |
+| `wishlists/{id}/activity` | semua user login | user yang tercatat sebagai `actorId`; hapus hanya pemilik wishlist |
 
 Tanpa login, semua akses ditolak.
 

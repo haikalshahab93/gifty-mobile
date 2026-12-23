@@ -38,3 +38,10 @@ yarn-error.*
 # Repo ini privat, jadi .env ikut di-commit supaya repo bisa langsung di-clone.
 # Nilai EXPO_PUBLIC_* memang ikut ter-bundle di build web, jadi anggap publik.
 # Jangan taruh kunci rahasia lain (mis. service account) di .env.
+
+# local android build tools
+.tooling/
+
+# folder native hasil `npx expo prebuild` (di-generate ulang, tidak di-commit)
+/android
+/ios

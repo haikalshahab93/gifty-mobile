@@ -6,6 +6,7 @@ import {
   Image,
   TouchableOpacity,
   FlatList,
+  TextInput,
   Modal,
   ActivityIndicator,
   RefreshControl,
@@ -280,16 +281,24 @@ export default function ProfileScreen() {
     <View>
       <View style={styles.topBar}>
         <Text style={[styles.eyebrow, { color: theme.subtitle }]}>Profil kamu</Text>
-        <TouchableOpacity
-          onPress={toggleDark}
-          style={[styles.iconButton, { backgroundColor: theme.chipBg }]}
-        >
-          <Icon
-            name={isDark ? 'sunny-outline' : 'moon-outline'}
-            size={18}
-            color={theme.text}
-          />
-        </TouchableOpacity>
+        <View style={styles.topActions}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Search')}
+            style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
+          >
+            <Icon name="search-outline" size={18} color={theme.text} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={toggleDark}
+            style={[styles.iconButton, { backgroundColor: theme.chipBg }]}
+          >
+            <Icon
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={18}
+              color={theme.text}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <Card style={styles.profileCard}>
@@ -487,12 +496,21 @@ export default function ProfileScreen() {
         ]}
       >
         {[
-          { icon: 'person', label: 'User', active: true, onPress: () => {} },
+          {
+            icon: 'bar-chart-outline',
+            label: 'Statistik',
+            onPress: () => navigation.navigate('Stats'),
+          },
           {
             icon: 'add-circle',
             label: 'Tambah',
             primary: true,
             onPress: () => navigation.navigate('Button-Wishlist'),
+          },
+          {
+            icon: 'key-outline',
+            label: 'Gabung',
+            onPress: () => navigation.navigate('Join-Wishlist'),
           },
           {
             icon: 'documents-outline',
@@ -718,6 +736,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   eyebrow: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, textTransform: 'uppercase' },
+  topActions: { flexDirection: 'row', alignItems: 'center' },
   iconButton: {
     width: 38,
     height: 38,

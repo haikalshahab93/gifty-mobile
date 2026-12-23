@@ -5,6 +5,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -258,8 +259,10 @@ export const createWishlist = async (title, date, description, type, addCollabor
       collaborators: addCollaborators || [],
       category: category || '',
       privacy: privacy || 'private',
+      inviteCode: randomCode(),
       createdAt: serverTimestamp(),
     });
+    await logActivity(docRef.id, 'create', 'membuat wishlist ini');
     return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create wishlist:', error);
@@ -278,8 +281,10 @@ export const createItemWishlist = async (productLink, itemName, price, detail, w
       targetPrice: numericTarget,
       link: productLink || '',
       claimedBy: null,
+      claimedByName: '',
       createdAt: serverTimestamp(),
     });
+    await logActivity(wishlistId, 'item', `menambahkan hadiah "${itemName}"`);
     return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create item wishlist:', error);
@@ -306,7 +311,7 @@ export const getAllItemWishlist = async (wishlistId) => {
 export const deleteWishlist = async (wishlistId) => {
   try {
     const batch = writeBatch(db);
-    const subcollections = ['items', 'comments', 'polls'];
+    const subcollections = ['items', 'comments', 'polls', 'activity'];
     for (const name of subcollections) {
       const snap = await getDocs(collection(db, 'wishlists', wishlistId, name));
       snap.docs.forEach(d => batch.delete(d.ref));
@@ -357,6 +362,269 @@ export const deleteItemWishlist = async (wishlistId, itemId) => {
   }
 };
 
+/* ------------------------------------------------------------------ *
+ * Aktivitas wishlist (timeline)
+ * ------------------------------------------------------------------ */
+
+export const getMyProfile = async () => {
+  try {
+    const uid = await getCurrentUid();
+    if (!uid) return null;
+    const snap = await getDoc(doc(db, 'users', uid));
+    const data = snap.exists() ? snap.data() : {};
+    return {
+      userId: uid,
+      name: data.name || data.username || 'Pengguna',
+      username: data.username || '',
+    };
+  } catch (error) {
+    console.error('Failed to load profile:', error);
+    return null;
+  }
+};
+
+export const getUserProfile = async (uid) => {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return { userId: uid, name: 'Pengguna' };
+    const data = snap.data();
+    return {
+      userId: uid,
+      name: data.name || data.username || 'Pengguna',
+      username: data.username || '',
+    };
+  } catch (error) {
+    console.error('Failed to load user:', error);
+    return { userId: uid, name: 'Pengguna' };
+  }
+};
+
+export const logActivity = async (wishlistId, type, message) => {
+  if (!wishlistId || !message) return { success: false };
+  try {
+    const profile = await getMyProfile();
+    await addDoc(collection(db, 'wishlists', wishlistId, 'activity'), {
+      type: type || 'info',
+      message,
+      actorId: profile ? profile.userId : null,
+      actorName: profile ? profile.name : '',
+      createdAt: serverTimestamp(),
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to log activity:', error);
+    return { success: false };
+  }
+};
+
+export const getActivity = async (wishlistId, max = 25) => {
+  if (!wishlistId) return { data: [] };
+  try {
+    const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'activity'));
+    const data = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => {
+        const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+        const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+        return bt - at;
+      })
+      .slice(0, max);
+    return { data };
+  } catch (error) {
+    console.error('Failed to load activity:', error);
+    return { data: [] };
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Kode undangan & gabung wishlist
+ * ------------------------------------------------------------------ */
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const randomCode = (length = 6) => {
+  let code = '';
+  for (let i = 0; i < length; i += 1) {
+    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  }
+  return code;
+};
+
+export const ensureInviteCode = async (wishlistId) => {
+  try {
+    const ref = doc(db, 'wishlists', wishlistId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Wishlist tidak ditemukan');
+    const current = snap.data().inviteCode;
+    if (current) return { success: true, code: current };
+    const code = randomCode();
+    await updateDoc(ref, { inviteCode: code, inviteCodeAt: serverTimestamp() });
+    return { success: true, code };
+  } catch (error) {
+    console.error('Failed to ensure invite code:', error);
+    return { success: false, code: '', message: error.message };
+  }
+};
+
+export const getWishlistById = async (wishlistId) => {
+  try {
+    const snap = await getDoc(doc(db, 'wishlists', wishlistId));
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  } catch (error) {
+    console.error('Failed to load wishlist:', error);
+    return null;
+  }
+};
+
+export const joinWishlistByCode = async (rawCode) => {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (code.length < 4) {
+    return { success: false, message: 'Kode undangan terlalu pendek' };
+  }
+  try {
+    const uid = await getCurrentUid();
+    if (!uid) return { success: false, message: 'Kamu belum masuk' };
+    const snap = await getDocs(
+      query(collection(db, 'wishlists'), where('inviteCode', '==', code), limit(1))
+    );
+    if (snap.empty) {
+      return { success: false, message: 'Kode tidak ditemukan. Periksa kembali.' };
+    }
+    const target = snap.docs[0];
+    const data = target.data();
+    if (data.ownerId === uid) {
+      return { success: true, alreadyMember: true, wishlist: { id: target.id, ...data }, message: 'Ini wishlist milikmu sendiri' };
+    }
+    if (Array.isArray(data.collaborators) && data.collaborators.includes(uid)) {
+      return { success: true, alreadyMember: true, wishlist: { id: target.id, ...data }, message: 'Kamu sudah jadi kolaborator' };
+    }
+    await updateDoc(target.ref, { collaborators: arrayUnion(uid) });
+    await logActivity(target.id, 'join', 'bergabung sebagai kolaborator');
+    return {
+      success: true,
+      alreadyMember: false,
+      wishlist: { id: target.id, ...data, collaborators: [...(data.collaborators || []), uid] },
+      message: `Berhasil bergabung ke "${data.title || 'wishlist'}"`,
+    };
+  } catch (error) {
+    console.error('Failed to join wishlist:', error);
+    return { success: false, message: error.message || 'Gagal bergabung' };
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Ringkasan & pencarian lintas wishlist
+ * ------------------------------------------------------------------ */
+
+export const getStatsOverview = async () => {
+  try {
+    const listResult = await fetchWishlist();
+    const lists = listResult && listResult.data ? listResult.data : [];
+    const rows = [];
+    const categories = {};
+    let totalItems = 0;
+    let claimedItems = 0;
+    let totalValue = 0;
+    let claimedValue = 0;
+    let savingValue = 0;
+
+    for (const list of lists) {
+      let items = [];
+      try {
+        const result = await getAllItemWishlist(list.id);
+        items = result && result.data ? result.data : [];
+      } catch (e) {
+        items = [];
+      }
+      let value = 0;
+      let claimed = 0;
+      items.forEach((item) => {
+        const price = Number(item.price) || 0;
+        value += price;
+        if (item.claimedBy) {
+          claimed += 1;
+          claimedValue += price;
+        }
+        const target = Number(item.targetPrice) || 0;
+        if (target > 0 && price > 0 && price <= target) savingValue += target - price;
+      });
+      const category = list.category && String(list.category).trim() ? String(list.category).trim() : 'Tanpa kategori';
+      categories[category] = (categories[category] || 0) + 1;
+      totalItems += items.length;
+      claimedItems += claimed;
+      totalValue += value;
+      rows.push({
+        id: list.id,
+        title: list.title || 'Tanpa judul',
+        category,
+        eventDate: list.eventDate || '',
+        completed: Boolean(list.completed),
+        totalItems: items.length,
+        claimedItems: claimed,
+        value,
+      });
+    }
+
+    rows.sort((a, b) => b.value - a.value);
+
+    return {
+      totals: {
+        wishlists: lists.length,
+        totalItems,
+        claimedItems,
+        totalValue,
+        claimedValue,
+        savingValue,
+        completion: totalItems ? claimedItems / totalItems : 0,
+      },
+      rows,
+      categories,
+    };
+  } catch (error) {
+    console.error('Failed to build stats:', error);
+    return {
+      totals: { wishlists: 0, totalItems: 0, claimedItems: 0, totalValue: 0, claimedValue: 0, savingValue: 0, completion: 0 },
+      rows: [],
+      categories: {},
+    };
+  }
+};
+
+export const searchEverything = async (rawTerm) => {
+  const term = String(rawTerm || '').trim().toLowerCase();
+  if (!term) return { wishlists: [], items: [] };
+  try {
+    const listResult = await fetchWishlist();
+    const lists = listResult && listResult.data ? listResult.data : [];
+    const wishlists = lists.filter((list) =>
+      [list.title, list.category, list.description]
+        .filter(Boolean)
+        .some((field) => String(field).toLowerCase().includes(term))
+    );
+    const hits = [];
+    for (const list of lists) {
+      let items = [];
+      try {
+        const result = await getAllItemWishlist(list.id);
+        items = result && result.data ? result.data : [];
+      } catch (e) {
+        items = [];
+      }
+      items.forEach((item) => {
+        const haystack = `${item.name || ''} ${item.details || ''}`.toLowerCase();
+        if (haystack.includes(term)) {
+          hits.push({ ...item, wishlistId: list.id, wishlistTitle: list.title });
+        }
+      });
+    }
+    return { wishlists, items: hits };
+  } catch (error) {
+    console.error('Failed to search:', error);
+    return { wishlists: [], items: [] };
+  }
+};
+
 const normalizePollOptions = (options) =>
   (Array.isArray(options) ? options : []).map((option) => {
     if (typeof option === 'string') return { text: option, votes: 0 };
@@ -380,6 +648,7 @@ export const createPoll = async (wishlistId, title, options) => {
       createdBy: uid,
       createdAt: serverTimestamp(),
     });
+    await logActivity(wishlistId, 'poll', `membuat polling "${title.trim()}"`);
     return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create poll:', error);
@@ -426,25 +695,48 @@ export const votePoll = async (wishlistId, pollId, optionIndex) => {
 export const claimItem = async (wishlistId, itemId, claimedBy) => {
   try {
     const uid = claimedBy || (await getCurrentUid());
+    const profile = await getMyProfile();
     await updateDoc(doc(db, 'wishlists', wishlistId, 'items', itemId), {
       claimedBy: uid || null,
+      claimedByName: uid ? (profile ? profile.name : '') : '',
+      claimedAt: uid ? serverTimestamp() : null,
     });
-    return { success: true };
+    if (uid) await logActivity(wishlistId, 'claim', 'mengklaim satu hadiah');
+    return { success: true, claimedByName: uid ? (profile ? profile.name : '') : '' };
   } catch (error) {
     console.error('Failed to claim item:', error);
     throw new Error('Failed to claim item');
   }
 };
 
+export const unclaimItem = async (wishlistId, itemId) => {
+  try {
+    await updateDoc(doc(db, 'wishlists', wishlistId, 'items', itemId), {
+      claimedBy: null,
+      claimedByName: '',
+      claimedAt: null,
+    });
+    await logActivity(wishlistId, 'unclaim', 'membatalkan klaim hadiah');
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to unclaim item:', error);
+    throw new Error('Failed to unclaim item');
+  }
+};
+
 export const addComment = async (wishlistId, text) => {
   try {
     const uid = await getCurrentUid();
-    const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'comments'), {
+    const profile = await getMyProfile();
+    const payload = {
       text,
       userId: uid,
+      authorName: profile ? profile.name : '',
       createdAt: serverTimestamp(),
-    });
-    return { success: true, data: { id: docRef.id } };
+    };
+    const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'comments'), payload);
+    await logActivity(wishlistId, 'comment', 'menulis komentar');
+    return { success: true, data: { id: docRef.id, ...payload, createdAt: new Date() } };
   } catch (error) {
     console.error('Failed to add comment:', error);
     throw new Error('Failed to add comment');
@@ -454,7 +746,14 @@ export const addComment = async (wishlistId, text) => {
 export const getComments = async (wishlistId) => {
   try {
     const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'comments'));
-    return { data: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+    const data = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => {
+        const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+        const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+        return at - bt;
+      });
+    return { data };
   } catch (error) {
     console.error('Failed to get comments:', error);
     return { data: [] };
