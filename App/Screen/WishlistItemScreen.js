@@ -461,15 +461,26 @@ const WishlistItemScreen = () => {
       >
         <Card padded={false} style={styles.itemCard}>
           <View style={styles.itemImageWrap}>
-            <Image
-              source={
-                item.image
-                  ? { uri: item.image }
-                  : require('./../../assets/images/coin.jpg')
-              }
-              style={styles.itemImage}
-              resizeMode="cover"
-            />
+            {item.image ? (
+              <Image
+                source={{ uri: item.image }}
+                style={styles.itemImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View
+                style={[
+                  styles.itemImage,
+                  styles.itemImageFallback,
+                  { backgroundColor: theme.primarySoft },
+                ]}
+              >
+                <View
+                  style={[styles.fallbackBlob, { backgroundColor: theme.primary }]}
+                />
+                <Icon name="gift-outline" size={36} color={theme.primary} />
+              </View>
+            )}
             {goodPrice ? (
               <View style={styles.badgeTopLeft}>
                 <Badge label="Harga bagus" tone="warning" icon="flame-outline" />
@@ -1648,6 +1659,20 @@ const styles = StyleSheet.create({
   itemCard: { overflow: 'hidden' },
   itemImageWrap: { position: 'relative' },
   itemImage: { width: '100%', height: 120 },
+  itemImageFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  fallbackBlob: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    opacity: 0.12,
+    top: -42,
+    right: -24,
+  },
   badgeTopLeft: { position: 'absolute', top: 8, left: 8 },
   claimedOverlay: {
     ...StyleSheet.absoluteFillObject,

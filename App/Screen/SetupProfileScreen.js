@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { updateUsernameInDatabase, logoutUser } from '../Services';
@@ -80,10 +80,15 @@ export default function SetupProfileScreen() {
       <Card style={styles.card}>
         <View style={styles.avatarRow}>
           <View style={[styles.avatarRing, { borderColor: theme.primarySoft }]}>
-            <Image
-              source={require('./../../assets/images/coin.jpg')}
-              style={styles.avatar}
-            />
+            <View
+              style={[
+                styles.avatar,
+                styles.avatarIcon,
+                { backgroundColor: theme.primarySoft },
+              ]}
+            >
+              <Icon name="person" size={26} color={theme.primary} />
+            </View>
           </View>
           <View style={styles.avatarText}>
             <Text style={[styles.avatarTitle, { color: theme.text }]}>
@@ -154,6 +159,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatar: { width: 52, height: 52, borderRadius: 26 },
+  avatarIcon: { alignItems: 'center', justifyContent: 'center' },
   avatarText: { flex: 1, marginLeft: spacing.sm },
   avatarTitle: { fontSize: 14, fontWeight: '700' },
   avatarHint: { fontSize: 11, marginTop: 2, lineHeight: 16 },

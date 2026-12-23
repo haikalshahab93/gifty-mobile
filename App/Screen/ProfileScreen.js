@@ -244,10 +244,37 @@ export default function ProfileScreen() {
           })
         }
       >
-        <View style={styles.imageWrap}>
-          <Image
-            source={require('./../../assets/images/coin.jpg')}
-            style={styles.wishlistImage}
+        <View
+          style={[
+            styles.cover,
+            {
+              backgroundColor:
+                item.type === 'COLLABORATIVE' ? theme.accentSoft : theme.primarySoft,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.coverBlob,
+              {
+                backgroundColor:
+                  item.type === 'COLLABORATIVE' ? theme.accent : theme.primary,
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.coverBlobSmall,
+              {
+                backgroundColor:
+                  item.type === 'COLLABORATIVE' ? theme.accent : theme.primary,
+              },
+            ]}
+          />
+          <Icon
+            name={item.type === 'COLLABORATIVE' ? 'people' : 'gift'}
+            size={38}
+            color={item.type === 'COLLABORATIVE' ? theme.accent : theme.primary}
           />
           {item.privacy ? (
             <View style={styles.imageBadge}>
@@ -338,17 +365,31 @@ export default function ProfileScreen() {
       </View>
 
       <Card style={styles.profileCard}>
+        <View
+          pointerEvents="none"
+          style={[styles.cardBlob, { backgroundColor: theme.primarySoft }]}
+        />
         <View style={styles.profileRow}>
           <TouchableOpacity onPress={pickAvatar} activeOpacity={0.85}>
             <View style={[styles.avatarRing, { borderColor: theme.primarySoft }]}>
-              <Image
-                source={
-                  avatarUri
-                    ? { uri: avatarUri }
-                    : require('./../../assets/images/coin.jpg')
-                }
-                style={styles.avatar}
-              />
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.avatar} />
+              ) : (
+                <View
+                  style={[
+                    styles.avatar,
+                    styles.avatarFallback,
+                    { backgroundColor: theme.primarySoft },
+                  ]}
+                >
+                  <Text style={[styles.avatarInitial, { color: theme.primary }]}>
+                    {String(user.name || user.username || 'G')
+                      .trim()
+                      .charAt(0)
+                      .toUpperCase()}
+                  </Text>
+                </View>
+              )}
             </View>
             <View style={[styles.avatarEdit, { backgroundColor: theme.primary }]}>
               <Icon name="camera-outline" size={11} color={theme.primaryText} />
@@ -739,7 +780,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profileCard: { marginBottom: spacing.md },
+  profileCard: { marginBottom: spacing.md, overflow: 'hidden' },
+  cardBlob: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    top: -56,
+    right: -44,
+  },
   profileRow: { flexDirection: 'row', alignItems: 'center' },
   avatarRing: {
     width: 84,
@@ -750,6 +799,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatar: { width: 72, height: 72, borderRadius: 36 },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 28, fontWeight: '800' },
   avatarEdit: {
     position: 'absolute',
     right: 0,
@@ -826,8 +877,30 @@ const styles = StyleSheet.create({
   listTitle: { fontSize: 16, fontWeight: '700' },
   listCount: { fontSize: 12 },
   wishlistCard: { flex: 1, marginBottom: spacing.md, overflow: 'hidden' },
-  imageWrap: { position: 'relative' },
-  wishlistImage: { width: '100%', height: 120 },
+  cover: {
+    height: 108,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  coverBlob: {
+    position: 'absolute',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    opacity: 0.14,
+    top: -46,
+    right: -30,
+  },
+  coverBlobSmall: {
+    position: 'absolute',
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    opacity: 0.12,
+    bottom: -30,
+    left: -18,
+  },
   imageBadge: { position: 'absolute', top: 8, left: 8 },
   cardBody: { padding: spacing.sm },
   cardTitle: { fontSize: 14, fontWeight: '700' },

@@ -11,12 +11,41 @@ import {
 import { useTheme } from '../../Context/ThemeContext';
 import { spacing } from '../../Utils/theme';
 
-const Aurora = ({ theme }) => (
-  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <View style={[styles.blob, styles.blobOne, { backgroundColor: theme.glowA }]} />
-    <View style={[styles.blob, styles.blobTwo, { backgroundColor: theme.glowB }]} />
-  </View>
-);
+const Aurora = ({ theme }) => {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 4200,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 4200,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const breathe = {
+    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] }),
+  };
+
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, breathe]}>
+      <View style={[styles.blob, styles.blobOne, { backgroundColor: theme.glowA }]} />
+      <View style={[styles.blob, styles.blobTwo, { backgroundColor: theme.glowB }]} />
+    </Animated.View>
+  );
+};
 
 const Screen = ({
   children,
