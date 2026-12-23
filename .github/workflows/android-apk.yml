@@ -26,13 +26,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK & platform yang dibutuhkan
+      - name: Install platform, build-tools, dan NDK
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-33" "build-tools;33.0.0" "ndk;23.1.7779620"
-          yes | sdkmanager --licenses > /dev/null
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-33" "build-tools;33.0.0" "ndk;23.1.7779620" > /tmp/sdkmanager.log 2>&1 || (tail -20 /tmp/sdkmanager.log; exit 1)
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
