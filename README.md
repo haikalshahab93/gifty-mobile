@@ -14,7 +14,7 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | Profil | Username unik, avatar, edit profil |
 | Pembayaran | Simpan metode pembayaran (opsional, diminta sekali saat setup) |
 | Wishlist | Buat wishlist dengan tanggal, kategori, privasi, dan kolaborator |
-| Item hadiah | Nama, link produk, harga, target harga, badge "Good price" |
+| Item hadiah | Nama, link produk, harga, target harga, foto produk, badge "Good price" |
 | Detail item | Tahan kartu item: lihat harga, target, catatan, buka link produk, hapus item |
 | Klaim | Tandai item sudah diklaim; status, nama pengklaim, dan waktunya tersimpan di Firestore |
 | Ringkasan | Total item, jumlah diklaim, dan perkiraan nilai hadiah per wishlist |
@@ -23,10 +23,17 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | Gabung wishlist | Layar khusus untuk masuk ke wishlist lewat kode undangan |
 | Dasbor statistik | Total nilai hadiah, progres klaim, hemat harga, grafik kategori, dan nilai per wishlist |
 | Pencarian global | Cari judul wishlist, kategori, nama hadiah, dan catatan sekaligus dari tombol kaca pembesar di profil |
-| Urutkan item | Terbaru, termurah, termahal, atau hanya yang belum diklaim |
-| Kolaborator | Wishlist bisa dibagikan & diakses kolaborator |
+| Cari & filter item | Cari nama hadiah di dalam wishlist, filter Semua / Belum diklaim / Diklaim |
+| Urutkan item | Terbaru, termurah, termahal, atau A-Z |
+| Duplikat wishlist | Buat salinan wishlist beserta seluruh itemnya dari menu wishlist |
+| Salin item | Salin semua item dari wishlist lain ke wishlist yang sedang dibuka |
+| Komentar per item | Diskusi khusus untuk satu hadiah, dibuka dari lembar detail item |
+| Tanda terima hadiah | Rekap siapa memberi hadiah apa, plus tombol bagikan ucapan terima kasih |
+| Kelola kolaborator | Tambah atau hapus kolaborator lewat username dari satu layar |
+| Jelajahi wishlist publik | Lihat wishlist dengan privasi Public milik pengguna lain dari tombol kompas di profil |
+| Kolaborator | Wishlist bisa dibagikan & diakses kolaborator, dikelola dari layar Kolaborator |
 | Komentar | Diskusi di dalam wishlist, tersimpan di Firestore lengkap dengan nama penulis |
-| Polling | Buat polling, pilih opsi, suara tersimpan di Firestore |
+| Polling | Buat polling dengan memilih hadiah dari daftar item; setelah semua memilih, tutup voting, lalu tandai hadiah pemenang sudah dibeli untuk menyelesaikan polling |
 | Edit wishlist | Ubah judul, tanggal, kategori, dan deskripsi dari menu wishlist |
 | Tandai selesai | Tutup wishlist yang sudah selesai, bisa dibuka lagi |
 | Hitung mundur | Label "3 hari lagi", "Hari ini", "Lewat" di kartu dan halaman detail |
@@ -282,12 +289,15 @@ wishlists/{wishlistId}
   collaborators[], category, privacy, inviteCode, createdAt
   │
   ├── items/{itemId}
-  │     name, details, price, targetPrice, link,
+  │     name, details, price, targetPrice, link, image,
   │     claimedBy, claimedByName, claimedAt, createdAt
+  │     └── comments/{commentId}
+  │           userId, authorName, text, createdAt
   ├── comments/{commentId}
   │     userId, authorName, text, createdAt
   ├── polls/{pollId}
-  │     title, options[], createdBy, createdAt
+  │     title, options[], status (open|closed|done), createdBy, createdAt,
+  │     closedAt, boughtItemId, boughtItemName, boughtBy, boughtByName, completedAt
   └── activity/{activityId}
         type (create|item|claim|unclaim|comment|poll|join),
         message, actorId, actorName, createdAt
@@ -300,8 +310,11 @@ Akses data lewat `App/Services/index.js`:
 `fetchWishlist`, `createWishlist`, `updateWishlist`, `deleteWishlist`, `getWishlistById`,
 `createItemWishlist`, `getAllItemWishlist`, `deleteItemWishlist`,
 `claimItem`, `unclaimItem`, `addComment`, `getComments`, `createPoll`, `getPolls`, `votePoll`,
+`closePoll`, `finishPollPurchase`,
 `logActivity`, `getActivity`, `ensureInviteCode`, `joinWishlistByCode`,
-`getStatsOverview`, `searchEverything`
+`getStatsOverview`, `searchEverything`, `getCollaborators`, `addCollaboratorByUsername`,
+`removeCollaborator`, `duplicateWishlist`, `copyItemsBetweenWishlists`,
+`addItemComment`, `getItemComments`, `getPublicWishlists`
 
 ---
 
@@ -312,6 +325,7 @@ Akses data lewat `App/Services/index.js`:
 | `users/{uid}` | semua user login | hanya pemilik `uid` |
 | `wishlists/{id}` | semua user login | pembuat (`ownerId`) atau kolaborator; user lain hanya boleh menambahkan dirinya ke `collaborators` (gabung lewat kode) |
 | `wishlists/{id}/items` | semua user login | semua user login (klaim) |
+| `wishlists/{id}/items/{itemId}/comments` | semua user login | pembuat komentar |
 | `wishlists/{id}/comments` | semua user login | pembuat komentar |
 | `wishlists/{id}/polls` | semua user login | semua user login |
 | `wishlists/{id}/activity` | semua user login | user yang tercatat sebagai `actorId`; hapus hanya pemilik wishlist |

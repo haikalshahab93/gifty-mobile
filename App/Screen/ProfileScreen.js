@@ -16,7 +16,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { fetchWishlist, deleteWishlist, updateUsernameInDatabase, logoutUser, updateWishlist, setWishlistCompleted } from '../Services';
+import {
+  fetchWishlist,
+  deleteWishlist,
+  updateUsernameInDatabase,
+  logoutUser,
+  updateWishlist,
+  setWishlistCompleted,
+  duplicateWishlist,
+} from '../Services';
 import { useAuth } from '../Context/AuthContext';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
@@ -177,6 +185,32 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleDuplicate = async (item) => {
+    if (!item) return;
+    setModalVisible(false);
+    try {
+      await duplicateWishlist(item.id, {
+        keepCollaborators: item.type === 'COLLABORATIVE',
+      });
+      await refresh();
+    } catch (error) {
+      console.error('Failed to duplicate wishlist:', error);
+    }
+  };
+
+  const openCollaborators = (item) => {
+    if (!item) return;
+    setModalVisible(false);
+    navigation.navigate('Collaborators', {
+      wishlistId: item.id,
+      wishlistTitle: item.title,
+    });
+  };
+
+  const openExplore = () => {
+    navigation.navigate('Explore');
+  };
+
   const handleLogout = async () => {
     const response = await logoutUser(setIsLoggedIn, setloading, setUser);
     if (!response.success) {
@@ -282,6 +316,12 @@ export default function ProfileScreen() {
       <View style={styles.topBar}>
         <Text style={[styles.eyebrow, { color: theme.subtitle }]}>Profil kamu</Text>
         <View style={styles.topActions}>
+          <TouchableOpacity
+            onPress={openExplore}
+            style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
+          >
+            <Icon name="compass-outline" size={18} color={theme.text} />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('Search')}
             style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
@@ -631,6 +671,24 @@ export default function ProfileScreen() {
                 {selectedWishlist && selectedWishlist.completed
                   ? 'Buka lagi wishlist'
                   : 'Tandai selesai'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.sheetRow, { borderColor: theme.border }]}
+              onPress={() => openCollaborators(selectedWishlist)}
+            >
+              <Icon name="people-outline" size={20} color={theme.accent} />
+              <Text style={[styles.sheetRowText, { color: theme.text }]}>
+                Kelola kolaborator
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.sheetRow, { borderColor: theme.border }]}
+              onPress={() => handleDuplicate(selectedWishlist)}
+            >
+              <Icon name="copy-outline" size={20} color={theme.primary} />
+              <Text style={[styles.sheetRowText, { color: theme.text }]}>
+                Duplikat wishlist
               </Text>
             </TouchableOpacity>
             <TouchableOpacity

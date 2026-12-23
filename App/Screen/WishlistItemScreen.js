@@ -13,6 +13,7 @@ import {
   ScrollView,
   RefreshControl,
   Linking,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
@@ -23,6 +24,8 @@ import {
   createPoll,
   getPolls,
   votePoll,
+  closePoll,
+  finishPollPurchase,
   claimItem,
   unclaimItem,
   addComment,
@@ -30,6 +33,11 @@ import {
   getActivity,
   ensureInviteCode,
   getMyProfile,
+  getWishlistById,
+  copyItemsBetweenWishlists,
+  addItemComment,
+  getItemComments,
+  fetchWishlist,
 } from '../Services';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
@@ -45,7 +53,13 @@ const SORTS = [
   { key: 'newest', label: 'Terbaru', icon: 'time-outline' },
   { key: 'cheapest', label: 'Termurah', icon: 'trending-down-outline' },
   { key: 'priciest', label: 'Termahal', icon: 'trending-up-outline' },
-  { key: 'open', label: 'Belum diklaim', icon: 'gift-outline' },
+  { key: 'name', label: 'A-Z', icon: 'text-outline' },
+];
+
+const FILTERS = [
+  { key: 'all', label: 'Semua' },
+  { key: 'open', label: 'Belum diklaim' },
+  { key: 'claimed', label: 'Diklaim' },
 ];
 
 const WishlistItemScreen = () => {
@@ -69,10 +83,22 @@ const WishlistItemScreen = () => {
   const [sheetItem, setSheetItem] = useState(null);
   const [pollModalVisible, setPollModalVisible] = useState(false);
   const [pollTitle, setPollTitle] = useState('');
-  const [pollOptions, setPollOptions] = useState(['', '', '']);
+  const [pollPickIds, setPollPickIds] = useState([]);
+  const [pollError, setPollError] = useState('');
   const [savingPoll, setSavingPoll] = useState(false);
+  const [pollBusyId, setPollBusyId] = useState(null);
   const [myVotes, setMyVotes] = useState({});
   const [busyItemId, setBusyItemId] = useState(null);
+  const [wishlistMeta, setWishlistMeta] = useState(null);
+  const [itemQuery, setItemQuery] = useState('');
+  const [claimFilter, setClaimFilter] = useState('all');
+  const [copyModalVisible, setCopyModalVisible] = useState(false);
+  const [copySources, setCopySources] = useState([]);
+  const [copyBusyId, setCopyBusyId] = useState(null);
+  const [itemComments, setItemComments] = useState([]);
+  const [itemCommentText, setItemCommentText] = useState('');
+  const [sendingItemComment, setSendingItemComment] = useState(false);
+  const [loadingItemComments, setLoadingItemComments] = useState(false);
 
   const fetchItems = async () => {
     try {
@@ -114,6 +140,11 @@ const WishlistItemScreen = () => {
     }
   };
 
+  const loadMeta = async () => {
+    const meta = await getWishlistById(wishlistId);
+    setWishlistMeta(meta);
+  };
+
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -123,6 +154,7 @@ const WishlistItemScreen = () => {
         fetchComments(),
         fetchActivity(),
         loadLocalState(),
+        loadMeta(),
       ]);
     } finally {
       setRefreshing(false);
@@ -136,8 +168,29 @@ const WishlistItemScreen = () => {
     fetchActivity();
     loadLocalState();
     loadInviteCode();
+    loadMeta();
     getMyProfile().then((profile) => setMyProfile(profile));
   }, [wishlistId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!sheetItem || !sheetItem.id) {
+      setItemComments([]);
+      setItemCommentText('');
+      return undefined;
+    }
+    setLoadingItemComments(true);
+    getItemComments(wishlistId, sheetItem.id)
+      .then((result) => {
+        if (active) setItemComments(result && result.data ? result.data : []);
+      })
+      .finally(() => {
+        if (active) setLoadingItemComments(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sheetItem && sheetItem.id, wishlistId]);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -177,7 +230,8 @@ const WishlistItemScreen = () => {
     }
   };
 
-  const claimedCount = items.filter(isClaimed).length;
+  const claimedItems = items.filter(isClaimed);
+  const claimedCount = claimedItems.length;
   const totalValue = items.reduce((sum, item) => sum + parseNumber(item.price), 0);
   const progress = items.length ? claimedCount / items.length : 0;
 
@@ -208,22 +262,50 @@ const WishlistItemScreen = () => {
     }
   };
 
+  const openPollModal = () => {
+    setPollError('');
+    setPollModalVisible(true);
+  };
+
+  const closePollModal = () => {
+    setPollModalVisible(false);
+    setPollError('');
+  };
+
+  const togglePollPick = (itemId) => {
+    setPollError('');
+    setPollPickIds((prev) =>
+      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]
+    );
+  };
+
   const handleSavePoll = async () => {
+    const chosen = items
+      .filter((item) => pollPickIds.includes(item.id))
+      .map((item) => item.name)
+      .filter((name, index, list) => list.indexOf(name) === index);
+    if (chosen.length < 2) {
+      setPollError('Pilih minimal dua hadiah dari daftar.');
+      return;
+    }
+    setPollError('');
     setSavingPoll(true);
     try {
-      await createPoll(wishlistId, pollTitle || wishlisttitle, pollOptions);
+      await createPoll(wishlistId, pollTitle.trim() || `Hadiah ${wishlisttitle}`, chosen);
       setPollTitle('');
-      setPollOptions(['', '', '']);
+      setPollPickIds([]);
       setPollModalVisible(false);
       await fetchPolls();
     } catch (error) {
       console.error('Failed to save poll:', error);
+      setPollError('Gagal menyimpan polling. Coba lagi.');
     } finally {
       setSavingPoll(false);
     }
   };
 
   const handleVote = async (poll, index) => {
+    if (poll.status && poll.status !== 'open') return;
     if (myVotes[poll.id] !== undefined) return;
     try {
       const result = await votePoll(wishlistId, poll.id, index);
@@ -242,24 +324,119 @@ const WishlistItemScreen = () => {
 
   const handleShare = async () => {
     try {
-      const itemLines = items
-        .map((item) => `- ${item.name} (${formatRupiah(item.price)})`)
-        .join('\n');
+      const lines = [`🎁 ${wishlisttitle}`];
+      if (wishlistdate) lines.push(formatDateID(wishlistdate));
+      lines.push(`${items.length} hadiah · ${claimedCount} sudah diklaim`);
+      const openItems = items.filter((item) => !isClaimed(item));
+      if (openItems.length > 0) {
+        lines.push('', 'Belum diklaim:');
+        openItems.forEach((item) => {
+          lines.push(`- ${item.name} (${formatRupiah(item.price)})`);
+        });
+      }
+      if (claimedItems.length > 0) {
+        lines.push('', 'Sudah diklaim:');
+        claimedItems.forEach((item) => {
+          lines.push(
+            `- ${item.name} (${formatRupiah(item.price)}) - ${item.claimedByName || 'sudah diklaim'}`
+          );
+        });
+      }
+      if (inviteCode) {
+        lines.push(
+          '',
+          `Kode undangan: ${inviteCode}`,
+          'Buka Gifty → Gabung wishlist → masukkan kode di atas.'
+        );
+      }
       await Share.share({
         title: wishlisttitle,
-        message: `${wishlisttitle}\n${formatDateID(wishlistdate)}\n\n${itemLines}`,
+        message: lines.join('\n'),
       });
     } catch (error) {
       console.error('Failed to share wishlist:', error);
     }
   };
 
+  const handleShareThanks = async () => {
+    if (claimedItems.length === 0) return;
+    const grouped = {};
+    claimedItems.forEach((item) => {
+      const name = item.claimedByName || 'Seseorang';
+      if (!grouped[name]) grouped[name] = [];
+      grouped[name].push(item.name);
+    });
+    const lines = Object.entries(grouped).map(
+      ([name, gifts]) => `- ${name}: ${gifts.join(', ')}`
+    );
+    try {
+      await Share.share({
+        title: `Terima kasih - ${wishlisttitle}`,
+        message: `Terima kasih sudah mewujudkan wishlist "${wishlisttitle}"! 🎉\n\n${lines.join('\n')}\n\nSalam,\n${myProfile ? myProfile.name : ''}`,
+      });
+    } catch (error) {
+      console.error('Failed to share thanks:', error);
+    }
+  };
+
+  const handleSendItemComment = async () => {
+    const text = itemCommentText.trim();
+    if (!text || sendingItemComment || !sheetItem) return;
+    setSendingItemComment(true);
+    try {
+      const result = await addItemComment(wishlistId, sheetItem.id, text);
+      if (result && result.data) {
+        setItemComments((prev) => [...prev, result.data]);
+      }
+      setItemCommentText('');
+      await fetchActivity();
+    } catch (error) {
+      console.error('Failed to send item comment:', error);
+    } finally {
+      setSendingItemComment(false);
+    }
+  };
+
+  const openCopyModal = async () => {
+    setCopyModalVisible(true);
+    setCopySources([]);
+    try {
+      const result = await fetchWishlist();
+      const lists = (result && result.data ? result.data : []).filter(
+        (list) => list.id !== wishlistId
+      );
+      setCopySources(lists);
+    } catch (error) {
+      console.error('Failed to load wishlists for copy:', error);
+    }
+  };
+
+  const handleCopyItems = async (source) => {
+    if (copyBusyId) return;
+    setCopyBusyId(source.id);
+    try {
+      await copyItemsBetweenWishlists(source.id, wishlistId);
+      setCopyModalVisible(false);
+      await Promise.all([fetchItems(), fetchActivity()]);
+    } catch (error) {
+      console.error('Failed to copy items:', error);
+    } finally {
+      setCopyBusyId(null);
+    }
+  };
+
   const visibleItems = useMemo(() => {
-    const list = [...items];
-    if (sortKey === 'open') {
-      return list
-        .filter((item) => !isClaimed(item))
-        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    let list = [...items];
+    const q = itemQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((item) =>
+        `${item.name || ''} ${item.details || ''}`.toLowerCase().includes(q)
+      );
+    }
+    if (claimFilter === 'open') {
+      list = list.filter((item) => !item.claimedBy);
+    } else if (claimFilter === 'claimed') {
+      list = list.filter((item) => Boolean(item.claimedBy));
     }
     if (sortKey === 'cheapest') {
       return list.sort((a, b) => parseNumber(a.price) - parseNumber(b.price));
@@ -267,8 +444,11 @@ const WishlistItemScreen = () => {
     if (sortKey === 'priciest') {
       return list.sort((a, b) => parseNumber(b.price) - parseNumber(a.price));
     }
+    if (sortKey === 'name') {
+      return list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    }
     return list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-  }, [items, sortKey]);
+  }, [items, sortKey, itemQuery, claimFilter]);
 
   const renderGridItem = ({ item }) => {
     const claimed = isClaimed(item);
@@ -277,13 +457,16 @@ const WishlistItemScreen = () => {
       <TouchableOpacity
         activeOpacity={0.9}
         style={styles.gridItem}
-        onPress={() => toggleClaimed(item)}
-        onLongPress={() => setSheetItem(item)}
+        onPress={() => setSheetItem(item)}
       >
         <Card padded={false} style={styles.itemCard}>
           <View style={styles.itemImageWrap}>
             <Image
-              source={require('./../../assets/images/coin.jpg')}
+              source={
+                item.image
+                  ? { uri: item.image }
+                  : require('./../../assets/images/coin.jpg')
+              }
               style={styles.itemImage}
               resizeMode="cover"
             />
@@ -368,21 +551,109 @@ const WishlistItemScreen = () => {
     info: 'ellipse-outline',
   };
 
+  const openPollOption = (option) => {
+    const match = items.find((item) => item.name === option.text);
+    if (match) setSheetItem(match);
+  };
+
+  const handleClosePoll = (poll) => {
+    if (pollBusyId) return;
+    Alert.alert(
+      'Tutup voting?',
+      'Setelah ditutup, anggota tidak bisa memilih lagi. Pemenang polling akan ditampilkan.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Tutup voting',
+          onPress: async () => {
+            setPollBusyId(poll.id);
+            try {
+              await closePoll(wishlistId, poll.id);
+              await Promise.all([fetchPolls(), fetchActivity()]);
+            } catch (error) {
+              console.error('Failed to close poll:', error);
+              Alert.alert('Gagal', 'Polling belum bisa ditutup. Coba lagi.');
+            } finally {
+              setPollBusyId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleFinishPoll = (poll, item) => {
+    if (pollBusyId || !item) return;
+    Alert.alert(
+      'Selesaikan pembelian?',
+      `Tandai "${item.name}" sudah dibeli dan selesaikan polling. Hadiah ini juga masuk daftar diklaim.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya, selesai',
+          onPress: async () => {
+            setPollBusyId(poll.id);
+            try {
+              await finishPollPurchase(wishlistId, poll.id, item.id);
+              await Promise.all([fetchItems(), fetchPolls(), fetchActivity()]);
+            } catch (error) {
+              console.error('Failed to finish poll:', error);
+              Alert.alert('Gagal', 'Pembelian belum bisa diselesaikan. Coba lagi.');
+            } finally {
+              setPollBusyId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const renderPoll = (poll) => {
     const totalVotes = poll.options.reduce((sum, option) => sum + (option.votes || 0), 0);
+    const maxVotes = poll.options.reduce(
+      (max, option) => Math.max(max, option.votes || 0),
+      0
+    );
+    const leaders = poll.options.filter((option) => (option.votes || 0) === maxVotes);
     const myVote = myVotes[poll.id];
+    const open = !poll.status || poll.status === 'open';
+    const closed = poll.status === 'closed';
+    const done = poll.status === 'done';
+    const statusLabel = done ? 'Selesai' : closed ? 'Menunggu pembelian' : 'Voting terbuka';
+    const statusIcon = done ? 'checkmark-done' : closed ? 'lock-closed-outline' : 'megaphone-outline';
+    const statusTone = done ? 'primary' : closed ? 'warning' : 'neutral';
+    const leaderItems = leaders
+      .map((option) => items.find((item) => item.name === option.text))
+      .filter(Boolean);
     return (
       <View key={poll.id} style={[styles.pollCard, { backgroundColor: theme.surfaceAlt }]}>
-        <Text style={[styles.pollTitle, { color: theme.text }]}>{poll.title}</Text>
+        <View style={styles.pollHead}>
+          <Text style={[styles.pollTitle, { color: theme.text }]} numberOfLines={2}>
+            {poll.title}
+          </Text>
+          <Badge label={statusLabel} tone={statusTone} icon={statusIcon} />
+        </View>
         {poll.options.map((option, index) => {
           const share = totalVotes ? Math.round(((option.votes || 0) / totalVotes) * 100) : 0;
           const picked = myVote === index;
+          const leading = totalVotes > 0 && (option.votes || 0) === maxVotes;
           return (
             <TouchableOpacity
               key={`${poll.id}-${index}`}
-              activeOpacity={0.85}
+              activeOpacity={open ? 0.85 : 1}
+              disabled={!open}
               onPress={() => handleVote(poll, index)}
-              style={[styles.pollOption, { borderColor: picked ? theme.primary : theme.border }]}
+              style={[
+                styles.pollOption,
+                {
+                  borderColor: picked
+                    ? theme.primary
+                    : leading
+                    ? theme.accent
+                    : theme.border,
+                },
+                leading && { borderWidth: 2 },
+              ]}
             >
               <View
                 style={[
@@ -405,6 +676,20 @@ const WishlistItemScreen = () => {
                 >
                   {option.text}
                 </Text>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => openPollOption(option)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={styles.pollInfo}
+                >
+                  <Icon name="eye-outline" size={15} color={theme.muted} />
+                </TouchableOpacity>
+                {leading ? (
+                  <View style={[styles.pollWinBadge, { backgroundColor: theme.accentSoft }]}>
+                    <Icon name="trophy-outline" size={11} color={theme.accent} />
+                    <Text style={[styles.pollWinText, { color: theme.accent }]}>Terbanyak</Text>
+                  </View>
+                ) : null}
                 <Text style={[styles.pollPercent, { color: theme.subtitle }]}>
                   {share}%
                 </Text>
@@ -413,8 +698,71 @@ const WishlistItemScreen = () => {
           );
         })}
         <Text style={[styles.pollMeta, { color: theme.muted }]}>
-          {totalVotes} suara · {myVote === undefined ? 'ketuk untuk memilih' : 'pilihanmu tersimpan'}
+          {totalVotes} suara ·{' '}
+          {done
+            ? 'polling selesai'
+            : closed
+            ? 'voting ditutup'
+            : myVote === undefined
+            ? 'ketuk untuk memilih'
+            : 'pilihanmu tersimpan'}
         </Text>
+        {totalVotes > 0 ? (
+          <View style={[styles.pollWinner, { backgroundColor: theme.accentSoft }]}>
+            <Icon name="trophy" size={14} color={theme.accent} />
+            <Text style={[styles.pollWinnerText, { color: theme.accent }]} numberOfLines={2}>
+              Pilihan terbanyak: {leaders.map((option) => option.text).join(', ')}
+            </Text>
+          </View>
+        ) : null}
+        {open && totalVotes > 0 ? (
+          <View style={styles.pollAction}>
+            <Text style={[styles.pollHelp, { color: theme.subtitle }]}>
+              Semua anggota sudah memilih? Tutup voting untuk menetapkan pemenang.
+            </Text>
+            <Button
+              compact
+              variant="secondary"
+              title="Tutup voting"
+              icon="lock-closed-outline"
+              loading={pollBusyId === poll.id}
+              onPress={() => handleClosePoll(poll)}
+            />
+          </View>
+        ) : null}
+        {closed ? (
+          <View style={styles.pollAction}>
+            <Text style={[styles.pollHelp, { color: theme.subtitle }]}>
+              Sudah beli hadiah pemenang? Pilih hadiah di bawah untuk menyelesaikan proses pembelian.
+            </Text>
+            {leaderItems.length === 0 ? (
+              <Text style={[styles.pollHelp, { color: theme.muted }]}>
+                Hadiah pemenang sudah tidak ada di daftar.
+              </Text>
+            ) : (
+              leaderItems.map((item) => (
+                <Button
+                  key={item.id}
+                  compact
+                  title={`Sudah dibeli: ${item.name}`}
+                  icon="bag-check-outline"
+                  loading={pollBusyId === poll.id}
+                  onPress={() => handleFinishPoll(poll, item)}
+                  style={styles.pollFinishButton}
+                />
+              ))
+            )}
+          </View>
+        ) : null}
+        {done ? (
+          <View style={[styles.pollDone, { backgroundColor: theme.primarySoft }]}>
+            <Icon name="shield-checkmark" size={14} color={theme.primary} />
+            <Text style={[styles.pollDoneText, { color: theme.primary }]} numberOfLines={2}>
+              Pembelian selesai{poll.boughtItemName ? `: ${poll.boughtItemName}` : ''}
+              {poll.boughtByName ? ` · dibeli oleh ${poll.boughtByName}` : ''}
+            </Text>
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -507,7 +855,7 @@ const WishlistItemScreen = () => {
             style={styles.actionButton}
           />
           <TouchableOpacity
-            onPress={() => setPollModalVisible(true)}
+            onPress={openPollModal}
             style={[styles.iconAction, { backgroundColor: theme.accentSoft }]}
           >
             <Icon name="stats-chart-outline" size={18} color={theme.accent} />
@@ -533,14 +881,79 @@ const WishlistItemScreen = () => {
             Bagikan kode ini supaya teman bisa ikut mengelola wishlist tanpa perlu tahu akunmu.
           </Text>
         </View>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            navigation.navigate('Collaborators', {
+              wishlistId,
+              wishlistTitle: wishlisttitle,
+            })
+          }
+          style={[styles.manageRow, { borderTopColor: theme.border }]}
+        >
+          <Icon name="people-outline" size={16} color={theme.primary} />
+          <Text style={[styles.manageText, { color: theme.primary }]}>Kelola kolaborator</Text>
+          <Icon name="chevron-forward" size={16} color={theme.muted} />
+        </TouchableOpacity>
       </Card>
 
       <View style={styles.sectionRow}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Daftar hadiah</Text>
-        <Text style={[styles.sectionHint, { color: theme.subtitle }]}>
-          Ketuk untuk klaim, tahan untuk detail
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Daftar hadiah</Text>
+          <Text style={[styles.sectionHint, { color: theme.subtitle }]}>
+            Ketuk hadiah untuk lihat detail dan klaim
+          </Text>
+        </View>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={openCopyModal}
+          style={[styles.copyButton, { backgroundColor: theme.accentSoft }]}
+        >
+          <Icon name="copy-outline" size={14} color={theme.accent} />
+          <Text style={[styles.copyButtonText, { color: theme.accent }]}>Salin item</Text>
+        </TouchableOpacity>
       </View>
+
+      <Field
+        icon="search-outline"
+        placeholder="Cari hadiah di wishlist ini..."
+        value={itemQuery}
+        onChangeText={setItemQuery}
+        autoCorrect={false}
+      />
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+      >
+        {FILTERS.map((filter) => {
+          const active = claimFilter === filter.key;
+          return (
+            <TouchableOpacity
+              key={filter.key}
+              activeOpacity={0.85}
+              onPress={() => setClaimFilter(filter.key)}
+              style={[
+                styles.sortChip,
+                {
+                  backgroundColor: active ? theme.accent : theme.chipBg,
+                  borderColor: active ? theme.accent : theme.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sortText,
+                  { color: active ? theme.primaryText : theme.chipText },
+                ]}
+              >
+                {filter.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
       <ScrollView
         horizontal
@@ -594,6 +1007,49 @@ const WishlistItemScreen = () => {
 
   const footer = (
     <View>
+      {claimedItems.length > 0 ? (
+        <Card style={styles.block}>
+          <View style={styles.blockHeader}>
+            <Icon name="receipt-outline" size={18} color={theme.primary} />
+            <Text style={[styles.blockTitle, { color: theme.text }]}>Tanda terima hadiah</Text>
+            <Text style={[styles.blockCount, { color: theme.subtitle }]}>
+              {claimedItems.length}
+            </Text>
+          </View>
+          {wishlistMeta && wishlistMeta.completed ? (
+            <Text style={[styles.noComments, { color: theme.subtitle }]}>
+              Wishlist ini sudah ditandai selesai. Ini rekap hadiah yang sudah diklaim.
+            </Text>
+          ) : null}
+          {claimedItems.map((entry) => (
+            <View key={entry.id} style={styles.receiptRow}>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[styles.receiptName, { color: theme.text }]}
+                  numberOfLines={1}
+                >
+                  {entry.name}
+                </Text>
+                <Text style={[styles.receiptBy, { color: theme.subtitle }]} numberOfLines={1}>
+                  Dari {entry.claimedByName || 'Seseorang'}
+                </Text>
+              </View>
+              <Text style={[styles.receiptPrice, { color: theme.primary }]}>
+                {formatRupiah(entry.price)}
+              </Text>
+            </View>
+          ))}
+          <Button
+            compact
+            variant="secondary"
+            title="Bagikan ucapan terima kasih"
+            icon="heart-outline"
+            onPress={handleShareThanks}
+            style={styles.receiptButton}
+          />
+        </Card>
+      ) : null}
+
       <Card style={styles.block}>
         <View style={styles.blockHeader}>
           <Icon name="pulse-outline" size={18} color={theme.primary} />
@@ -649,7 +1105,7 @@ const WishlistItemScreen = () => {
           variant="secondary"
           title="Buat polling baru"
           icon="add"
-          onPress={() => setPollModalVisible(true)}
+          onPress={openPollModal}
           style={styles.pollButton}
         />
       </Card>
@@ -745,10 +1201,22 @@ const WishlistItemScreen = () => {
             ) : (
               <EmptyState
                 icon="gift-outline"
-                title={sortKey === 'open' ? 'Semua item sudah diklaim' : 'Belum ada hadiah di sini'}
+                title={
+                  itemQuery.trim()
+                    ? 'Hadiah tidak ditemukan'
+                    : claimFilter === 'open'
+                    ? 'Semua item sudah diklaim'
+                    : claimFilter === 'claimed'
+                    ? 'Belum ada yang diklaim'
+                    : 'Belum ada hadiah di sini'
+                }
                 message={
-                  sortKey === 'open'
+                  itemQuery.trim()
+                    ? 'Coba kata kunci lain atau hapus pencarian.'
+                    : claimFilter === 'open'
                     ? 'Hebat! Tidak ada item yang menunggu diklaim.'
+                    : claimFilter === 'claimed'
+                    ? 'Klaim hadiah pertama supaya statusnya muncul di sini.'
                     : 'Tambahkan item pertama supaya teman tahu apa yang kamu inginkan.'
                 }
                 action={
@@ -796,6 +1264,14 @@ const WishlistItemScreen = () => {
                   />
                 </View>
 
+                {sheetItem.image ? (
+                  <Image
+                    source={{ uri: sheetItem.image }}
+                    style={styles.sheetImage}
+                    resizeMode="cover"
+                  />
+                ) : null}
+
                 {sheetItem.targetPrice ? (
                   <View style={[styles.detailRow, { borderColor: theme.border }]}>
                     <Icon name="pricetag-outline" size={15} color={theme.subtitle} />
@@ -812,6 +1288,69 @@ const WishlistItemScreen = () => {
                     </Text>
                   </View>
                 ) : null}
+
+                <View style={[styles.sheetComments, { borderTopColor: theme.border }]}>
+                  <Text style={[styles.sheetSectionTitle, { color: theme.text }]}>
+                    Komentar hadiah{itemComments.length ? ` (${itemComments.length})` : ''}
+                  </Text>
+                  {loadingItemComments ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={theme.primary}
+                      style={styles.sheetLoader}
+                    />
+                  ) : itemComments.length === 0 ? (
+                    <Text style={[styles.sheetEmptyText, { color: theme.subtitle }]}>
+                      Belum ada komentar untuk hadiah ini. Tanya ukuran, warna, atau kirim ide.
+                    </Text>
+                  ) : (
+                    itemComments.map((comment) => (
+                      <View key={comment.id} style={styles.sheetCommentRow}>
+                        <View
+                          style={[styles.commentAvatar, { backgroundColor: theme.primarySoft }]}
+                        >
+                          <Icon name="person" size={13} color={theme.primary} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.commentAuthor, { color: theme.subtitle }]}>
+                            {comment.authorName || 'Pengguna'}
+                          </Text>
+                          <Text style={[styles.commentText, { color: theme.text }]}>
+                            {comment.text}
+                          </Text>
+                        </View>
+                      </View>
+                    ))
+                  )}
+                  <View style={styles.commentInputRow}>
+                    <TextInput
+                      style={[
+                        styles.commentInput,
+                        {
+                          borderColor: theme.border,
+                          color: theme.text,
+                          backgroundColor: theme.inputBg,
+                        },
+                      ]}
+                      placeholder="Tulis komentar hadiah..."
+                      placeholderTextColor={theme.muted}
+                      value={itemCommentText}
+                      onChangeText={setItemCommentText}
+                      onSubmitEditing={handleSendItemComment}
+                    />
+                    <TouchableOpacity
+                      style={[styles.commentButton, { backgroundColor: theme.primary }]}
+                      onPress={handleSendItemComment}
+                      disabled={sendingItemComment}
+                    >
+                      {sendingItemComment ? (
+                        <ActivityIndicator size="small" color={theme.primaryText} />
+                      ) : (
+                        <Icon name="send" size={16} color={theme.primaryText} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
 
                 <Button
                   title={sheetClaimed ? 'Batalkan klaim' : 'Tandai sudah diklaim'}
@@ -861,7 +1400,7 @@ const WishlistItemScreen = () => {
         animationType="fade"
         transparent
         visible={pollModalVisible}
-        onRequestClose={() => setPollModalVisible(false)}
+        onRequestClose={closePollModal}
       >
         <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
           <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
@@ -881,32 +1420,138 @@ const WishlistItemScreen = () => {
                 value={pollTitle}
                 onChangeText={setPollTitle}
               />
-              {pollOptions.map((option, index) => (
-                <Field
-                  key={index}
-                  label={`Opsi ${index + 1}`}
-                  placeholder={`Pilihan ${index + 1}`}
-                  value={option}
-                  onChangeText={(text) => {
-                    const next = [...pollOptions];
-                    next[index] = text;
-                    setPollOptions(next);
-                  }}
-                />
-              ))}
+              <Text style={[styles.pickLabel, { color: theme.subtitle }]}>
+                Pilih hadiah dari daftar ({pollPickIds.length} dipilih)
+              </Text>
+              {items.length < 2 ? (
+                <Text style={[styles.sheetEmptyText, { color: theme.subtitle }]}>
+                  Tambahkan minimal dua hadiah ke wishlist ini dulu, lalu buat polling lagi.
+                </Text>
+              ) : (
+                <View style={[styles.pollPickList, { borderColor: theme.border }]}>
+                  {items.map((item) => {
+                    const active = pollPickIds.includes(item.id);
+                    return (
+                      <TouchableOpacity
+                        key={item.id}
+                        activeOpacity={0.85}
+                        onPress={() => togglePollPick(item.id)}
+                        style={[
+                          styles.pollPickRow,
+                          {
+                            borderBottomColor: theme.border,
+                            backgroundColor: active ? theme.primarySoft : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Icon
+                          name={active ? 'checkbox' : 'square-outline'}
+                          size={20}
+                          color={active ? theme.primary : theme.muted}
+                        />
+                        <View style={{ flex: 1, marginLeft: spacing.xs }}>
+                          <Text
+                            style={[styles.pollPickName, { color: theme.text }]}
+                            numberOfLines={1}
+                          >
+                            {item.name}
+                          </Text>
+                          <Text
+                            style={[styles.pollPickPrice, { color: theme.subtitle }]}
+                            numberOfLines={1}
+                          >
+                            {formatRupiah(item.price)}
+                            {item.claimedBy ? ' · sudah diklaim' : ''}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+              {pollError ? (
+                <Text style={[styles.pollError, { color: theme.danger }]}>{pollError}</Text>
+              ) : null}
               <Button
                 title="Simpan polling"
                 icon="checkmark-circle-outline"
                 loading={savingPoll}
+                disabled={items.length < 2}
                 onPress={handleSavePoll}
               />
               <Button
                 variant="ghost"
                 title="Tutup"
-                onPress={() => setPollModalVisible(false)}
+                onPress={closePollModal}
                 style={styles.sheetGhost}
               />
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={copyModalVisible}
+        onRequestClose={() => setCopyModalVisible(false)}
+      >
+        <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={[styles.sheetTitle, { color: theme.text }]}>
+              Salin item dari wishlist lain
+            </Text>
+            <Text style={[styles.sheetSubtitle, { color: theme.subtitle }]}>
+              Semua hadiah dari wishlist yang kamu pilih akan ditambahkan ke wishlist ini.
+              Item yang sudah ada tidak dihapus.
+            </Text>
+            {copySources.length === 0 ? (
+              <Text style={[styles.sheetEmptyText, { color: theme.subtitle }]}>
+                Belum ada wishlist lain untuk disalin.
+              </Text>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 320 }}>
+                {copySources.map((source) => (
+                  <TouchableOpacity
+                    key={source.id}
+                    activeOpacity={0.85}
+                    disabled={Boolean(copyBusyId)}
+                    onPress={() => handleCopyItems(source)}
+                    style={[styles.copyRow, { borderColor: theme.border }]}
+                  >
+                    <View style={[styles.copyRowIcon, { backgroundColor: theme.primarySoft }]}>
+                      <Icon name="albums-outline" size={16} color={theme.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.copyRowTitle, { color: theme.text }]}
+                        numberOfLines={1}
+                      >
+                        {source.title || 'Wishlist'}
+                      </Text>
+                      <Text
+                        style={[styles.copyRowMeta, { color: theme.subtitle }]}
+                        numberOfLines={1}
+                      >
+                        {formatDateID(source.eventDate)}
+                      </Text>
+                    </View>
+                    {copyBusyId === source.id ? (
+                      <ActivityIndicator size="small" color={theme.primary} />
+                    ) : (
+                      <Icon name="add-circle-outline" size={20} color={theme.primary} />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+            <Button
+              variant="ghost"
+              title="Tutup"
+              onPress={() => setCopyModalVisible(false)}
+              style={styles.sheetGhost}
+            />
           </View>
         </View>
       </Modal>
@@ -970,9 +1615,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionRow: { marginBottom: spacing.sm },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
   sectionHint: { fontSize: 11, marginTop: 2 },
+  copyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    marginLeft: spacing.xs,
+  },
+  copyButtonText: { fontSize: 12, fontWeight: '700', marginLeft: 5 },
+  filterRow: { paddingBottom: spacing.xs },
   sortRow: { paddingBottom: spacing.md },
   sortChip: {
     flexDirection: 'row',
@@ -1022,6 +1682,14 @@ const styles = StyleSheet.create({
   },
   inviteCode: { fontSize: 20, fontWeight: '800', letterSpacing: 4 },
   inviteHint: { fontSize: 11, flex: 1, lineHeight: 16 },
+  manageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+  },
+  manageText: { fontSize: 13, fontWeight: '700', flex: 1, marginLeft: 6 },
   activityRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.xs },
   activityDot: {
     width: 26,
@@ -1059,7 +1727,8 @@ const styles = StyleSheet.create({
   blockTitle: { fontSize: 16, fontWeight: '700', marginLeft: 6, flex: 1 },
   blockCount: { fontSize: 12, fontWeight: '600' },
   pollCard: { borderRadius: radius.md, padding: spacing.sm, marginBottom: spacing.sm },
-  pollTitle: { fontSize: 14, fontWeight: '700', marginBottom: spacing.xs },
+  pollHead: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.xs },
+  pollTitle: { fontSize: 14, fontWeight: '700', flex: 1, marginRight: spacing.xs },
   pollOption: {
     borderWidth: 1,
     borderRadius: radius.sm,
@@ -1075,7 +1744,55 @@ const styles = StyleSheet.create({
   },
   pollOptionText: { fontSize: 13, fontWeight: '600', flex: 1, marginLeft: 6 },
   pollPercent: { fontSize: 12, fontWeight: '700' },
+  pollInfo: { paddingVertical: 2, paddingHorizontal: 4, marginRight: 4 },
+  pollWinBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: radius.pill,
+    marginRight: spacing.xs,
+  },
+  pollWinText: { fontSize: 9, fontWeight: '800', marginLeft: 3 },
   pollMeta: { fontSize: 10, marginTop: 2 },
+  pollWinner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.sm,
+    marginTop: spacing.xs,
+  },
+  pollWinnerText: { fontSize: 11, fontWeight: '700', marginLeft: 5, flex: 1 },
+  pollAction: { marginTop: spacing.xs },
+  pollHelp: { fontSize: 11, lineHeight: 16, marginBottom: spacing.xs },
+  pollFinishButton: { marginBottom: spacing.xs },
+  pollDone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.sm,
+    marginTop: spacing.xs,
+  },
+  pollDoneText: { fontSize: 11, fontWeight: '700', marginLeft: 5, flex: 1 },
+  pickLabel: { fontSize: 13, fontWeight: '600', marginBottom: spacing.xs },
+  pollPickList: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
+  pollPickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderBottomWidth: 1,
+  },
+  pollPickName: { fontSize: 13, fontWeight: '700' },
+  pollPickPrice: { fontSize: 11, marginTop: 1 },
+  pollError: { fontSize: 12, marginBottom: spacing.xs, fontWeight: '600' },
   pollButton: { marginTop: spacing.xs },
   commentsSection: { marginBottom: spacing.lg },
   noComments: { fontSize: 12, marginBottom: spacing.sm, lineHeight: 18 },
@@ -1141,6 +1858,48 @@ const styles = StyleSheet.create({
   },
   detailText: { fontSize: 13, marginLeft: 6, flex: 1, lineHeight: 19 },
   detailBox: { borderRadius: radius.sm, padding: spacing.sm, marginBottom: spacing.sm },
+  sheetImage: {
+    width: '100%',
+    height: 170,
+    borderRadius: radius.md,
+    marginBottom: spacing.sm,
+  },
+  sheetComments: { borderTopWidth: 1, paddingTop: spacing.sm, marginBottom: spacing.xs },
+  sheetSectionTitle: { fontSize: 14, fontWeight: '800', marginBottom: spacing.xs },
+  sheetLoader: { marginVertical: spacing.xs },
+  sheetEmptyText: { fontSize: 12, lineHeight: 18, marginBottom: spacing.xs },
+  sheetCommentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: spacing.xs,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+  },
+  receiptName: { fontSize: 13, fontWeight: '700' },
+  receiptBy: { fontSize: 11, marginTop: 1 },
+  receiptPrice: { fontSize: 12, fontWeight: '800', marginLeft: spacing.xs },
+  receiptButton: { marginTop: spacing.xs },
+  copyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  copyRowIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.xs,
+  },
+  copyRowTitle: { fontSize: 13, fontWeight: '700' },
+  copyRowMeta: { fontSize: 11, marginTop: 1 },
   sheetAction: { marginTop: spacing.xs },
   sheetGhost: { marginTop: spacing.xs },
 });

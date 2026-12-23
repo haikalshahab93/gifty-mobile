@@ -18,6 +18,8 @@ import WishlistScreen from '../Screen/ButtonWishlist';
 import JoinWishlistScreen from '../Screen/JoinWishlistScreen';
 import StatsScreen from '../Screen/StatsScreen';
 import SearchScreen from '../Screen/SearchScreen';
+import CollaboratorScreen from '../Screen/CollaboratorScreen';
+import ExploreScreen from '../Screen/ExploreScreen';
 import Logo from '../Components/ui/Logo';
 import { spacing } from '../Utils/theme';
 
@@ -123,6 +125,16 @@ const MainNavigator = () => {
               options={{ title: 'Cari Hadiah' }}
               name="Search"
               component={SearchScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Kolaborator' }}
+              name="Collaborators"
+              component={CollaboratorScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Wishlist Publik' }}
+              name="Explore"
+              component={ExploreScreen}
             />
           </>
         ) : isLoggedIn && user.hasSetUsername ? (

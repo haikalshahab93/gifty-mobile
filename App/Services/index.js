@@ -5,6 +5,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -270,7 +271,7 @@ export const createWishlist = async (title, date, description, type, addCollabor
   }
 };
 
-export const createItemWishlist = async (productLink, itemName, price, detail, wishlistId, targetPrice) => {
+export const createItemWishlist = async (productLink, itemName, price, detail, wishlistId, targetPrice, image = '') => {
   const numericPrice = parseFloat(price);
   const numericTarget = targetPrice ? parseFloat(targetPrice) : null;
   try {
@@ -280,6 +281,7 @@ export const createItemWishlist = async (productLink, itemName, price, detail, w
       price: numericPrice,
       targetPrice: numericTarget,
       link: productLink || '',
+      image: image || '',
       claimedBy: null,
       claimedByName: '',
       createdAt: serverTimestamp(),
@@ -625,6 +627,233 @@ export const searchEverything = async (rawTerm) => {
   }
 };
 
+/* ------------------------------------------------------------------ *
+ * Kolaborator wishlist
+ * ------------------------------------------------------------------ */
+
+export const getCollaborators = async (wishlistId) => {
+  try {
+    const wishlist = await getWishlistById(wishlistId);
+    if (!wishlist) return { data: [], owner: null };
+    const owner = await getUserProfile(wishlist.ownerId);
+    const uids = Array.isArray(wishlist.collaborators) ? wishlist.collaborators : [];
+    const profiles = await Promise.all(uids.map((uid) => getUserProfile(uid)));
+    const data = profiles.filter(Boolean).map((profile) => ({ ...profile, isOwner: false }));
+    return { data, owner };
+  } catch (error) {
+    console.error('Failed to load collaborators:', error);
+    return { data: [], owner: null };
+  }
+};
+
+export const addCollaboratorByUsername = async (wishlistId, rawUsername) => {
+  const username = String(rawUsername || '').trim().toLowerCase().replace(/^@/, '');
+  if (!username) return { success: false, message: 'Username masih kosong' };
+  try {
+    const uid = await getCurrentUid();
+    if (!uid) return { success: false, message: 'Kamu belum masuk' };
+    const snap = await getDocs(
+      query(collection(db, 'users'), where('username', '==', username), limit(1))
+    );
+    if (snap.empty) return { success: false, message: `Username @${username} tidak ditemukan` };
+    const target = snap.docs[0];
+    if (target.id === uid) return { success: false, message: 'Itu akunmu sendiri' };
+    const wishlist = await getWishlistById(wishlistId);
+    if (!wishlist) return { success: false, message: 'Wishlist tidak ditemukan' };
+    if (wishlist.ownerId === target.id) {
+      return { success: false, message: 'Pemilik sudah punya akses' };
+    }
+    if (Array.isArray(wishlist.collaborators) && wishlist.collaborators.includes(target.id)) {
+      return { success: false, message: `@${username} sudah jadi kolaborator` };
+    }
+    await updateDoc(doc(db, 'wishlists', wishlistId), {
+      collaborators: arrayUnion(target.id),
+    });
+    await logActivity(wishlistId, 'join', `mengundang @${username} sebagai kolaborator`);
+    const data = target.data();
+    return {
+      success: true,
+      message: `@${username} ditambahkan sebagai kolaborator`,
+      user: {
+        userId: target.id,
+        name: data.name || username,
+        username: data.username || username,
+        isOwner: false,
+      },
+    };
+  } catch (error) {
+    console.error('Failed to add collaborator:', error);
+    return { success: false, message: 'Gagal menambah kolaborator. Coba lagi.' };
+  }
+};
+
+export const removeCollaborator = async (wishlistId, memberUid) => {
+  if (!wishlistId || !memberUid) return { success: false, message: 'Data tidak lengkap' };
+  try {
+    await updateDoc(doc(db, 'wishlists', wishlistId), {
+      collaborators: arrayRemove(memberUid),
+    });
+    await logActivity(wishlistId, 'info', 'menghapus satu kolaborator');
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to remove collaborator:', error);
+    return { success: false, message: 'Gagal menghapus kolaborator' };
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Duplikat wishlist & salin item lintas wishlist
+ * ------------------------------------------------------------------ */
+
+const itemDocFrom = (item) => ({
+  name: item.name || 'Hadiah',
+  details: item.details || '',
+  price: Number(item.price) || 0,
+  targetPrice: item.targetPrice !== undefined && item.targetPrice !== null
+    ? Number(item.targetPrice)
+    : null,
+  link: item.link || '',
+  image: item.image || '',
+  claimedBy: null,
+  claimedByName: '',
+  createdAt: serverTimestamp(),
+});
+
+export const copyItemsBetweenWishlists = async (fromWishlistId, toWishlistId) => {
+  try {
+    const result = await getAllItemWishlist(fromWishlistId);
+    const list = result && result.data ? result.data : [];
+    for (const item of list) {
+      await addDoc(
+        collection(db, 'wishlists', toWishlistId, 'items'),
+        itemDocFrom(item)
+      );
+    }
+    if (list.length > 0) {
+      await logActivity(toWishlistId, 'item', `menyalin ${list.length} hadiah dari wishlist lain`);
+    }
+    return { success: true, copied: list.length };
+  } catch (error) {
+    console.error('Failed to copy items:', error);
+    throw new Error('Failed to copy items');
+  }
+};
+
+export const duplicateWishlist = async (sourceId, options = {}) => {
+  try {
+    const uid = await getCurrentUid();
+    if (!uid) throw new Error('Kamu belum masuk');
+    const source = await getWishlistById(sourceId);
+    if (!source) throw new Error('Wishlist tidak ditemukan');
+    const title = options.title || `${source.title || 'Wishlist'} (salinan)`;
+    const docRef = await addDoc(collection(db, 'wishlists'), {
+      ownerId: uid,
+      title,
+      eventDate: source.eventDate || '',
+      description: source.description || '',
+      type: options.keepType === false ? 'PERSONAL' : (source.type || 'PERSONAL'),
+      collaborators: options.keepCollaborators ? (source.collaborators || []) : [],
+      category: source.category || '',
+      privacy: source.privacy || 'private',
+      inviteCode: randomCode(),
+      createdAt: serverTimestamp(),
+    });
+    let copied = 0;
+    if (options.copyItems !== false) {
+      const result = await copyItemsBetweenWishlists(sourceId, docRef.id);
+      copied = result.copied;
+    }
+    await logActivity(
+      docRef.id,
+      'create',
+      `menyalin wishlist dari "${source.title || 'Wishlist'}"`
+    );
+    return { success: true, data: { id: docRef.id, copied, title } };
+  } catch (error) {
+    console.error('Failed to duplicate wishlist:', error);
+    return { success: false, message: error.message || 'Gagal menyalin wishlist' };
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Komentar per item hadiah
+ * ------------------------------------------------------------------ */
+
+export const addItemComment = async (wishlistId, itemId, text) => {
+  try {
+    const uid = await getCurrentUid();
+    const profile = await getMyProfile();
+    const payload = {
+      text,
+      userId: uid,
+      authorName: profile ? profile.name : '',
+      createdAt: serverTimestamp(),
+    };
+    const docRef = await addDoc(
+      collection(db, 'wishlists', wishlistId, 'items', itemId, 'comments'),
+      payload
+    );
+    await logActivity(wishlistId, 'comment', 'mengomentari sebuah hadiah');
+    return { success: true, data: { id: docRef.id, ...payload, createdAt: new Date() } };
+  } catch (error) {
+    console.error('Failed to add item comment:', error);
+    throw new Error('Failed to add item comment');
+  }
+};
+
+export const getItemComments = async (wishlistId, itemId) => {
+  if (!wishlistId || !itemId) return { data: [] };
+  try {
+    const snap = await getDocs(
+      collection(db, 'wishlists', wishlistId, 'items', itemId, 'comments')
+    );
+    const data = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => {
+        const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+        const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+        return at - bt;
+      });
+    return { data };
+  } catch (error) {
+    console.error('Failed to get item comments:', error);
+    return { data: [] };
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Wishlist publik (jelajahi)
+ * ------------------------------------------------------------------ */
+
+export const getPublicWishlists = async () => {
+  try {
+    const uid = await getCurrentUid();
+    const snap = await getDocs(
+      query(collection(db, 'wishlists'), where('privacy', '==', 'public'), limit(50))
+    );
+    const lists = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((list) => list.ownerId !== uid);
+    const profiles = {};
+    const rows = [];
+    for (const list of lists) {
+      if (!profiles[list.ownerId]) {
+        profiles[list.ownerId] = await getUserProfile(list.ownerId);
+      }
+      const owner = profiles[list.ownerId];
+      rows.push({
+        ...list,
+        ownerName: owner && owner.name ? owner.name : 'Pengguna',
+        ownerUsername: owner && owner.username ? owner.username : '',
+      });
+    }
+    return { data: rows };
+  } catch (error) {
+    console.error('Failed to load public wishlists:', error);
+    return { data: [] };
+  }
+};
+
 const normalizePollOptions = (options) =>
   (Array.isArray(options) ? options : []).map((option) => {
     if (typeof option === 'string') return { text: option, votes: 0 };
@@ -646,6 +875,7 @@ export const createPoll = async (wishlistId, title, options) => {
       title: title.trim(),
       options: cleanOptions,
       createdBy: uid,
+      status: 'open',
       createdAt: serverTimestamp(),
     });
     await logActivity(wishlistId, 'poll', `membuat polling "${title.trim()}"`);
@@ -660,7 +890,12 @@ export const getPolls = async (wishlistId) => {
   try {
     const snap = await getDocs(collection(db, 'wishlists', wishlistId, 'polls'));
     const polls = snap.docs
-      .map((d) => ({ id: d.id, ...d.data(), options: normalizePollOptions(d.data().options) }))
+      .map((d) => ({
+        id: d.id,
+        ...d.data(),
+        status: d.data().status || 'open',
+        options: normalizePollOptions(d.data().options),
+      }))
       .sort((a, b) => {
         const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
         const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
@@ -678,6 +913,9 @@ export const votePoll = async (wishlistId, pollId, optionIndex) => {
     const ref = doc(db, 'wishlists', wishlistId, 'polls', pollId);
     const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Polling tidak ditemukan');
+    if (snap.data().status && snap.data().status !== 'open') {
+      throw new Error('Voting sudah ditutup');
+    }
     const options = normalizePollOptions(snap.data().options);
     if (!options[optionIndex]) throw new Error('Opsi tidak valid');
     options[optionIndex] = {
@@ -688,7 +926,69 @@ export const votePoll = async (wishlistId, pollId, optionIndex) => {
     return { success: true, options };
   } catch (error) {
     console.error('Failed to vote poll:', error);
-    throw new Error('Failed to vote poll');
+    throw new Error(error.message || 'Failed to vote poll');
+  }
+};
+
+export const closePoll = async (wishlistId, pollId) => {
+  try {
+    const ref = doc(db, 'wishlists', wishlistId, 'polls', pollId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Polling tidak ditemukan');
+    if (snap.data().status && snap.data().status !== 'open') {
+      return { success: true, status: snap.data().status };
+    }
+    await updateDoc(ref, { status: 'closed', closedAt: serverTimestamp() });
+    await logActivity(wishlistId, 'poll', 'menutup voting polling');
+    return { success: true, status: 'closed' };
+  } catch (error) {
+    console.error('Failed to close poll:', error);
+    throw new Error('Failed to close poll: ' + error.message);
+  }
+};
+
+export const finishPollPurchase = async (wishlistId, pollId, itemId) => {
+  try {
+    const uid = await getCurrentUid();
+    if (!uid) throw new Error('Kamu belum masuk');
+    if (!itemId) throw new Error('Hadiah belum dipilih');
+    const profile = await getMyProfile();
+    const pollRef = doc(db, 'wishlists', wishlistId, 'polls', pollId);
+    const itemRef = doc(db, 'wishlists', wishlistId, 'items', itemId);
+    const [pollSnap, itemSnap] = await Promise.all([getDoc(pollRef), getDoc(itemRef)]);
+    if (!pollSnap.exists()) throw new Error('Polling tidak ditemukan');
+    if (!itemSnap.exists()) throw new Error('Hadiah tidak ditemukan');
+    const itemData = itemSnap.data();
+    if (pollSnap.data().status === 'done') {
+      return { success: true, item: { id: itemId, ...itemData } };
+    }
+    const buyerName = profile && profile.name ? profile.name : 'Pembeli';
+    await updateDoc(itemRef, {
+      claimedBy: uid,
+      claimedByName: buyerName,
+      claimedAt: serverTimestamp(),
+    });
+    await updateDoc(pollRef, {
+      status: 'done',
+      boughtItemId: itemId,
+      boughtItemName: itemData.name || '',
+      boughtBy: uid,
+      boughtByName: buyerName,
+      completedAt: serverTimestamp(),
+    });
+    await logActivity(
+      wishlistId,
+      'poll',
+      `menyelesaikan polling dan menandai "${itemData.name || 'hadiah'}" sudah dibeli`
+    );
+    return {
+      success: true,
+      item: { id: itemId, ...itemData, claimedBy: uid, claimedByName: buyerName },
+      boughtByName: buyerName,
+    };
+  } catch (error) {
+    console.error('Failed to finish poll purchase:', error);
+    throw new Error('Failed to finish poll: ' + error.message);
   }
 };
 

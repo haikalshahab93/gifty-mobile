@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
+import * as ImagePicker from 'expo-image-picker';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { createItemWishlist } from '../Services';
 import { useTheme } from '../Context/ThemeContext';
@@ -17,12 +18,46 @@ export default function CreateItemWishlistScreen() {
   const [price, setPrice] = useState('');
   const [targetPrice, setTargetPrice] = useState('');
   const [detail, setDetail] = useState('');
+  const [image, setImage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const route = useRoute();
   const { wishlistId } = route.params;
   const navigation = useNavigation();
   const { theme } = useTheme();
+
+  const pickImage = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setError('Izin galeri diperlukan untuk memilih foto.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.35,
+        base64: true,
+      });
+      if (result.canceled || !result.assets || !result.assets.length) return;
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        setError('Foto tidak bisa dibaca. Coba foto lain.');
+        return;
+      }
+      if (asset.base64.length > 600000) {
+        setError('Foto terlalu besar. Pilih foto lain atau perkecil dulu.');
+        return;
+      }
+      setError('');
+      const mime = asset.mimeType || 'image/jpeg';
+      setImage(`data:${mime};base64,${asset.base64}`);
+    } catch (e) {
+      console.error('Failed to pick item image:', e);
+      setError('Gagal memilih foto. Coba lagi.');
+    }
+  };
 
   const handleSubmit = async () => {
     if (itemName.trim() === '' || price.trim() === '') {
@@ -32,7 +67,15 @@ export default function CreateItemWishlistScreen() {
     setError('');
     setSubmitting(true);
     try {
-      await createItemWishlist(productLink, itemName, price, detail, wishlistId, targetPrice);
+      await createItemWishlist(
+        productLink,
+        itemName,
+        price,
+        detail,
+        wishlistId,
+        targetPrice,
+        image
+      );
       navigation.goBack();
     } catch (err) {
       console.error('Failed to create item:', err);
@@ -92,8 +135,38 @@ export default function CreateItemWishlistScreen() {
           multiline
           value={detail}
           onChangeText={setDetail}
-          error={error}
         />
+
+        <Text style={[styles.fieldLabel, { color: theme.subtitle }]}>
+          Foto produk (opsional)
+        </Text>
+        {image ? (
+          <View style={styles.imageWrap}>
+            <Image source={{ uri: image }} style={styles.imagePreview} resizeMode="cover" />
+            <TouchableOpacity
+              style={[styles.removeImage, { backgroundColor: theme.danger }]}
+              onPress={() => setImage('')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Icon name="close" size={14} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={pickImage}
+            style={[
+              styles.pickButton,
+              { borderColor: theme.border, backgroundColor: theme.surfaceAlt },
+            ]}
+          >
+            <Icon name="image-outline" size={20} color={theme.primary} />
+            <Text style={[styles.pickText, { color: theme.text }]}>
+              Pilih foto dari galeri
+            </Text>
+          </TouchableOpacity>
+        )}
+        {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
       </Card>
 
       <View style={[styles.hint, { backgroundColor: theme.primarySoft }]}>
@@ -127,6 +200,41 @@ const styles = StyleSheet.create({
   },
   subtitle: { fontSize: 13, lineHeight: 20, marginTop: spacing.xs },
   formCard: { marginBottom: spacing.md },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: spacing.xs,
+    letterSpacing: 0.2,
+  },
+  imageWrap: { marginBottom: spacing.md },
+  imagePreview: {
+    width: '100%',
+    height: 170,
+    borderRadius: radius.md,
+  },
+  removeImage: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderRadius: radius.md,
+    minHeight: 52,
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  pickText: { fontSize: 14, fontWeight: '600', marginLeft: spacing.xs },
+  error: { fontSize: 12, marginTop: -spacing.xs, marginBottom: spacing.sm },
   hint: {
     flexDirection: 'row',
     alignItems: 'center',
