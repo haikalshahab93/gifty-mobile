@@ -1,6 +1,11 @@
-import React from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  DefaultTheme,
+  DarkTheme,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import ScroolScreen from '../Screen/ScroolScreen';
 import ProfileScreen from '../Screen/ProfileScreen';
@@ -21,13 +26,33 @@ import SearchScreen from '../Screen/SearchScreen';
 import CollaboratorScreen from '../Screen/CollaboratorScreen';
 import ExploreScreen from '../Screen/ExploreScreen';
 import Logo from '../Components/ui/Logo';
+import BottomNav from '../Components/BottomNav';
 import { spacing } from '../Utils/theme';
 
 const Stack = createStackNavigator();
+const TAB_ROUTES = ['Profile', 'Search', 'Button-Wishlist', 'Explore', 'History'];
+const AUTH_ROUTES = ['SignIn', 'Scrool', 'SignUp', 'SetupProfile', 'SetupPayment'];
 
 const MainNavigator = () => {
   const { user, isLoggedIn, isLoading } = useAuth();
   const { theme, isDark } = useTheme();
+  const navigationRef = useRef(createNavigationContainerRef()).current;
+  const [activeTab, setActiveTab] = useState('Profile');
+  const [currentRoute, setCurrentRoute] = useState('Profile');
+
+  const syncNavState = useCallback(() => {
+    if (!navigationRef.isReady()) return;
+    const route = navigationRef.getCurrentRoute();
+    setCurrentRoute(route ? route.name : 'Profile');
+    const state = navigationRef.getRootState();
+    const routes = (state && state.routes) || [];
+    for (let i = routes.length - 1; i >= 0; i -= 1) {
+      if (TAB_ROUTES.includes(routes[i].name)) {
+        setActiveTab(routes[i].name);
+        break;
+      }
+    }
+  }, [navigationRef]);
 
   const navTheme = {
     ...(isDark ? DarkTheme : DefaultTheme),
@@ -71,8 +96,21 @@ const MainNavigator = () => {
     headerShown: true,
   };
 
+  const showBottomNav =
+    isLoggedIn &&
+    user &&
+    user.hasSetUsername &&
+    user.hasSetPayment &&
+    !AUTH_ROUTES.includes(currentRoute);
+
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer
+      theme={navTheme}
+      ref={navigationRef}
+      onReady={syncNavState}
+      onStateChange={syncNavState}
+    >
+      <View style={[styles.root, { backgroundColor: theme.background }]}>
       <Stack.Navigator screenOptions={headerOptions}>
         {isLoggedIn && user.hasSetUsername && user.hasSetPayment ? (
           <>
@@ -178,11 +216,21 @@ const MainNavigator = () => {
           </>
         )}
       </Stack.Navigator>
+      {showBottomNav ? (
+        <BottomNav
+          active={activeTab}
+          onNavigate={(name) => {
+            if (navigationRef.isReady()) navigationRef.navigate(name);
+          }}
+        />
+      ) : null}
+      </View>
     </NavigationContainer>
   );
 };
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loadingSpinner: { marginTop: spacing.lg },
   loadingText: { marginTop: spacing.xs, fontSize: 13 },

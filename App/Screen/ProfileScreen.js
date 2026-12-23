@@ -207,10 +207,6 @@ export default function ProfileScreen() {
     });
   };
 
-  const openExplore = () => {
-    navigation.navigate('Explore');
-  };
-
   const handleLogout = async () => {
     const response = await logoutUser(setIsLoggedIn, setloading, setUser);
     if (!response.success) {
@@ -317,16 +313,16 @@ export default function ProfileScreen() {
         <Text style={[styles.eyebrow, { color: theme.subtitle }]}>Profil kamu</Text>
         <View style={styles.topActions}>
           <TouchableOpacity
-            onPress={openExplore}
+            onPress={() => navigation.navigate('Join-Wishlist')}
             style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
           >
-            <Icon name="compass-outline" size={18} color={theme.text} />
+            <Icon name="key-outline" size={18} color={theme.text} />
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => navigation.navigate('Search')}
+            onPress={() => navigation.navigate('Stats')}
             style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
           >
-            <Icon name="search-outline" size={18} color={theme.text} />
+            <Icon name="bar-chart-outline" size={18} color={theme.text} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={toggleDark}
@@ -522,77 +518,18 @@ export default function ProfileScreen() {
             )}
           </View>
         }
-        ListFooterComponent={<View style={styles.footerSpace} />}
+        ListFooterComponent={
+          <View style={styles.footerArea}>
+            <Button
+              variant="secondary"
+              title="Keluar dari akun"
+              icon="log-out-outline"
+              onPress={handleLogout}
+            />
+            <View style={styles.footerSpace} />
+          </View>
+        }
       />
-
-      <View
-        style={[
-          styles.bottomBar,
-          {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            shadowColor: theme.shadow,
-          },
-        ]}
-      >
-        {[
-          {
-            icon: 'bar-chart-outline',
-            label: 'Statistik',
-            onPress: () => navigation.navigate('Stats'),
-          },
-          {
-            icon: 'add-circle',
-            label: 'Tambah',
-            primary: true,
-            onPress: () => navigation.navigate('Button-Wishlist'),
-          },
-          {
-            icon: 'key-outline',
-            label: 'Gabung',
-            onPress: () => navigation.navigate('Join-Wishlist'),
-          },
-          {
-            icon: 'documents-outline',
-            label: 'Riwayat',
-            onPress: () => navigation.navigate('History'),
-          },
-          { icon: 'log-out-outline', label: 'Keluar', onPress: handleLogout },
-        ].map((item) => (
-          <TouchableOpacity
-            key={item.label}
-            style={styles.bottomItem}
-            onPress={item.onPress}
-          >
-            {item.primary ? (
-              <View
-                style={[
-                  styles.addButton,
-                  { backgroundColor: theme.primary, borderColor: theme.surface },
-                ]}
-              >
-                <Icon name={item.icon} size={24} color={theme.primaryText} />
-              </View>
-            ) : (
-              <>
-                <Icon
-                  name={item.icon}
-                  size={20}
-                  color={item.active ? theme.primary : theme.subtitle}
-                />
-                <Text
-                  style={[
-                    styles.bottomLabel,
-                    { color: item.active ? theme.primary : theme.subtitle },
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        ))}
-      </View>
 
       <Modal
         animationType="fade"
@@ -784,7 +721,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  listContent: { paddingHorizontal: spacing.lg, paddingBottom: 110 },
+  listContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   column: { justifyContent: 'space-between' },
   topBar: {
     flexDirection: 'row',
@@ -915,33 +852,7 @@ const styles = StyleSheet.create({
   optionsButton: { padding: 4 },
   emptyWrap: { height: 300 },
   footerSpace: { height: spacing.md },
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    borderTopWidth: 1,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: -6 },
-    elevation: 12,
-  },
-  bottomItem: { alignItems: 'center', justifyContent: 'center', minWidth: 56 },
-  bottomLabel: { fontSize: 10, fontWeight: '600', marginTop: 3 },
-  addButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -22,
-    borderWidth: 4,
-  },
+  footerArea: { marginTop: spacing.xs },
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
