@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { createItemWishlist } from '../Services';
+import { createItemWishlist, updateItemWishlist } from '../Services';
 import { useTheme } from '../Context/ThemeContext';
 import Screen from '../Components/ui/Screen';
 import Card from '../Components/ui/Card';
@@ -11,20 +11,34 @@ import Button from '../Components/ui/Button';
 import Field from '../Components/ui/Field';
 import Badge from '../Components/ui/Badge';
 import { radius, spacing } from '../Utils/theme';
+import { isItemEditable, itemEditRemainingMs } from '../Utils/format';
 
 export default function CreateItemWishlistScreen() {
-  const [productLink, setProductLink] = useState('');
-  const [itemName, setItemName] = useState('');
-  const [price, setPrice] = useState('');
-  const [targetPrice, setTargetPrice] = useState('');
-  const [detail, setDetail] = useState('');
-  const [image, setImage] = useState('');
+  const route = useRoute();
+  const { wishlistId, item } = route.params || {};
+  const editing = Boolean(item && item.id);
+  const editExpired = editing && !isItemEditable(item);
+  const remainingMinutes = editing
+    ? Math.max(1, Math.ceil(itemEditRemainingMs(item) / 60000))
+    : 0;
+  const [productLink, setProductLink] = useState(item && item.link ? item.link : '');
+  const [itemName, setItemName] = useState(item && item.name ? item.name : '');
+  const [price, setPrice] = useState(
+    item && item.price !== undefined && item.price !== null ? String(item.price) : ''
+  );
+  const [targetPrice, setTargetPrice] = useState(
+    item && item.targetPrice ? String(item.targetPrice) : ''
+  );
+  const [detail, setDetail] = useState(item && item.details ? item.details : '');
+  const [image, setImage] = useState(item && item.image ? item.image : '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const route = useRoute();
-  const { wishlistId } = route.params;
   const navigation = useNavigation();
   const { theme } = useTheme();
+
+  useEffect(() => {
+    navigation.setOptions({ title: editing ? 'Edit Item' : 'Tambah Item' });
+  }, [editing, navigation]);
 
   const pickImage = async () => {
     try {
@@ -60,6 +74,10 @@ export default function CreateItemWishlistScreen() {
   };
 
   const handleSubmit = async () => {
+    if (editing && editExpired) {
+      setError('Batas edit 1 jam sudah lewat. Hadiah ini tidak bisa diubah lagi.');
+      return;
+    }
     if (itemName.trim() === '' || price.trim() === '') {
       setError('Nama item dan harga wajib diisi.');
       return;
@@ -67,19 +85,36 @@ export default function CreateItemWishlistScreen() {
     setError('');
     setSubmitting(true);
     try {
-      await createItemWishlist(
-        productLink,
-        itemName,
-        price,
-        detail,
-        wishlistId,
-        targetPrice,
-        image
-      );
+      if (editing) {
+        await updateItemWishlist(wishlistId, item.id, {
+          link: productLink,
+          name: itemName,
+          price,
+          details: detail,
+          targetPrice,
+          image,
+        });
+      } else {
+        await createItemWishlist(
+          productLink,
+          itemName,
+          price,
+          detail,
+          wishlistId,
+          targetPrice,
+          image
+        );
+      }
       navigation.goBack();
     } catch (err) {
-      console.error('Failed to create item:', err);
-      setError('Gagal menambah item. Coba lagi.');
+      console.error('Failed to save item:', err);
+      if (err && err.message === 'ITEM_EDIT_EXPIRED') {
+        setError('Batas edit 1 jam sudah lewat. Hadiah ini tidak bisa diubah lagi.');
+      } else if (err && err.message === 'ITEM_NOT_FOUND') {
+        setError('Hadiah tidak ditemukan. Mungkin sudah dihapus.');
+      } else {
+        setError(editing ? 'Gagal menyimpan perubahan. Coba lagi.' : 'Gagal menambah item. Coba lagi.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -88,20 +123,38 @@ export default function CreateItemWishlistScreen() {
   return (
     <Screen scroll contentStyle={styles.content}>
       <View style={styles.hero}>
-        <Badge label="Item baru" tone="primary" icon="gift-outline" />
+        <Badge
+          label={editing ? 'Edit hadiah' : 'Item baru'}
+          tone="primary"
+          icon={editing ? 'create-outline' : 'gift-outline'}
+        />
         <Text style={[styles.title, { color: theme.text }]}>
-          Hadiah apa yang kamu mau?
+          {editing ? 'Perbarui detail hadiah' : 'Hadiah apa yang kamu mau?'}
         </Text>
         <Text style={[styles.subtitle, { color: theme.subtitle }]}>
-          Simpan link produk dan kisaran harga supaya teman mudah memilih.
+          {editing
+            ? editExpired
+              ? 'Batas edit 1 jam sudah lewat. Hadiah ini tidak bisa diubah lagi.'
+              : `Ubah nama, harga, link, catatan, atau foto. Sisa waktu edit ${remainingMinutes} menit.`
+            : 'Simpan link produk dan kisaran harga supaya teman mudah memilih.'}
         </Text>
       </View>
+
+      {editing && editExpired ? (
+        <View style={[styles.hint, { backgroundColor: theme.primarySoft }]}>
+          <Icon name="lock-closed-outline" size={18} color={theme.danger} />
+          <Text style={[styles.hintText, { color: theme.danger }]}>
+            Hadiah hanya bisa diubah dalam 1 jam setelah dibuat. Item ini sekarang terkunci.
+          </Text>
+        </View>
+      ) : null}
 
       <Card style={styles.formCard}>
         <Field
           label="Nama item"
           icon="pricetag-outline"
           placeholder="Contoh: Headphone wireless"
+          editable={!editExpired}
           value={itemName}
           onChangeText={setItemName}
         />
@@ -110,6 +163,7 @@ export default function CreateItemWishlistScreen() {
           icon="cash-outline"
           placeholder="0"
           keyboardType="numeric"
+          editable={!editExpired}
           value={price}
           onChangeText={setPrice}
         />
@@ -118,6 +172,7 @@ export default function CreateItemWishlistScreen() {
           icon="trending-down-outline"
           placeholder="Harga ideal saat diskon"
           keyboardType="numeric"
+          editable={!editExpired}
           value={targetPrice}
           onChangeText={setTargetPrice}
         />
@@ -126,6 +181,7 @@ export default function CreateItemWishlistScreen() {
           icon="link-outline"
           placeholder="https://..."
           autoCapitalize="none"
+          editable={!editExpired}
           value={productLink}
           onChangeText={setProductLink}
         />
@@ -133,6 +189,7 @@ export default function CreateItemWishlistScreen() {
           label="Detail"
           placeholder="Warna, ukuran, atau catatan lain"
           multiline
+          editable={!editExpired}
           value={detail}
           onChangeText={setDetail}
         />
@@ -143,15 +200,17 @@ export default function CreateItemWishlistScreen() {
         {image ? (
           <View style={styles.imageWrap}>
             <Image source={{ uri: image }} style={styles.imagePreview} resizeMode="cover" />
-            <TouchableOpacity
-              style={[styles.removeImage, { backgroundColor: theme.danger }]}
-              onPress={() => setImage('')}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Icon name="close" size={14} color="#FFFFFF" />
-            </TouchableOpacity>
+            {editExpired ? null : (
+              <TouchableOpacity
+                style={[styles.removeImage, { backgroundColor: theme.danger }]}
+                onPress={() => setImage('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Icon name="close" size={14} color="#FFFFFF" />
+              </TouchableOpacity>
+            )}
           </View>
-        ) : (
+        ) : editExpired ? null : (
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={pickImage}
@@ -177,10 +236,11 @@ export default function CreateItemWishlistScreen() {
       </View>
 
       <Button
-        title="Simpan item"
+        title={editing ? 'Simpan perubahan' : 'Simpan item'}
         icon="checkmark-circle-outline"
         onPress={handleSubmit}
         loading={submitting}
+        disabled={editing && editExpired}
         style={styles.submit}
       />
       <Button variant="ghost" title="Batal" onPress={() => navigation.goBack()} />

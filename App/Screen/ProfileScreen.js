@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   ScrollView,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -130,7 +131,7 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleDelete = async () => {
+  const deleteSelectedWishlist = async () => {
     try {
       await deleteWishlist(selectedWishlistId);
       const data = await fetchWishlist();
@@ -140,6 +141,17 @@ export default function ProfileScreen() {
     } finally {
       setModalVisible(false);
     }
+  };
+
+  const handleDelete = () => {
+    Alert.alert(
+      'Hapus wishlist?',
+      'Wishlist beserta hadiah dan komentarnya akan dihapus.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Hapus', style: 'destructive', onPress: deleteSelectedWishlist },
+      ]
+    );
   };
 
   const openEditWishlist = (item) => {
@@ -339,6 +351,12 @@ export default function ProfileScreen() {
       <View style={styles.topBar}>
         <Text style={[styles.eyebrow, { color: theme.subtitle }]}>Profil kamu</Text>
         <View style={styles.topActions}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('SetupPayment')}
+            style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}
+          >
+            <Icon name="wallet-outline" size={18} color={theme.text} />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('Join-Wishlist')}
             style={[styles.iconButton, { backgroundColor: theme.chipBg, marginRight: spacing.xs }]}

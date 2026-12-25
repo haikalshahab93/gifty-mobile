@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { updatePaymentInDatabase } from '../Services';
 import { useAuth } from '../Context/AuthContext';
 import { useTheme } from '../Context/ThemeContext';
@@ -14,12 +14,14 @@ import Logo from '../Components/ui/Logo';
 import { radius, spacing } from '../Utils/theme';
 
 export default function PaymentScreen() {
-  const [paymentMethod, setPaymentMethod] = useState('');
-  const [accountHolder, setAccountHolder] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
+  const route = useRoute();
+  const editMode = Boolean(route.params && route.params.edit);
+  const { setloading, setUser, user } = useAuth();
+  const [paymentMethod, setPaymentMethod] = useState(user.paymentMethod || '');
+  const [accountHolder, setAccountHolder] = useState(user.accountHolder || '');
+  const [accountNumber, setAccountNumber] = useState(user.accountNumber || '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const { setloading, setUser } = useAuth();
   const navigation = useNavigation();
   const { theme } = useTheme();
 
@@ -44,7 +46,8 @@ export default function PaymentScreen() {
       );
       console.log(response);
       if (response && response.success) {
-        navigation.replace('Profile');
+        if (editMode) navigation.goBack();
+        else navigation.replace('Profile');
       } else {
         setError((response && response.message) || 'Gagal menyimpan data pembayaran.');
       }
@@ -57,12 +60,18 @@ export default function PaymentScreen() {
     <Screen scroll contentStyle={styles.content}>
       <View style={styles.hero}>
         <Logo size={42} />
-        <Badge label="Langkah 2 dari 2" tone="accent" icon="card-outline" />
+        <Badge
+          label={editMode ? 'Info pembayaran' : 'Langkah 2 dari 2'}
+          tone="accent"
+          icon="card-outline"
+        />
         <Text style={[styles.title, { color: theme.text }]}>
-          Tinggal satu langkah ✨
+          {editMode ? 'Ubah info pembayaran' : 'Tinggal satu langkah ✨'}
         </Text>
         <Text style={[styles.subtitle, { color: theme.subtitle }]}>
-          Tambahkan info pembayaran supaya split bill bisa langsung dibagi rata.
+          {editMode
+            ? 'Perbarui metode, nama pemilik, atau nomor rekening kamu.'
+            : 'Tambahkan info pembayaran supaya split bill bisa langsung dibagi rata.'}
         </Text>
       </View>
 
@@ -99,7 +108,7 @@ export default function PaymentScreen() {
         </View>
 
         <Button
-          title="Simpan & selesai"
+          title={editMode ? 'Simpan perubahan' : 'Simpan & selesai'}
           icon="checkmark-circle-outline"
           onPress={handleSave}
           loading={submitting}

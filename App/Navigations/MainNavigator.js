@@ -31,7 +31,7 @@ import { spacing } from '../Utils/theme';
 
 const Stack = createStackNavigator();
 const TAB_ROUTES = ['Profile', 'Search', 'Button-Wishlist', 'Explore', 'History'];
-const AUTH_ROUTES = ['SignIn', 'Scrool', 'SignUp', 'SetupProfile', 'SetupPayment'];
+const AUTH_ROUTES = ['SignIn', 'Scrool', 'SignUp', 'SetupProfile'];
 
 const MainNavigator = () => {
   const { user, isLoggedIn, isLoading } = useAuth();
@@ -173,6 +173,11 @@ const MainNavigator = () => {
               options={{ title: 'Wishlist Publik' }}
               name="Explore"
               component={ExploreScreen}
+            />
+            <Stack.Screen
+              options={{ title: 'Info Pembayaran' }}
+              name="SetupPayment"
+              component={PaymentScreen}
             />
           </>
         ) : isLoggedIn && user.hasSetUsername ? (

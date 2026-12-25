@@ -12,10 +12,10 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | --- | --- |
 | Daftar / Masuk | Email + password lewat Firebase Auth |
 | Profil | Username unik, avatar, edit profil |
-| Pembayaran | Simpan metode pembayaran (opsional, diminta sekali saat setup) |
+| Pembayaran | Simpan metode pembayaran (opsional, diminta sekali saat setup) dan ubah lagi lewat tombol dompet di profil |
 | Wishlist | Buat wishlist dengan tanggal, kategori, privasi, dan kolaborator |
-| Item hadiah | Nama, link produk, harga, target harga, foto produk, badge "Good price" |
-| Detail item | Tahan kartu item: lihat harga, target, catatan, buka link produk, hapus item |
+| Item hadiah | Nama, link produk, harga, target harga, foto produk, badge "Good price"; bisa diedit maksimal 1 jam setelah dibuat |
+| Detail item | Tahan kartu item: lihat harga, target, catatan, buka link produk, edit item, hapus item |
 | Klaim | Tandai item sudah diklaim; status, nama pengklaim, dan waktunya tersimpan di Firestore |
 | Ringkasan | Total item, jumlah diklaim, dan perkiraan nilai hadiah per wishlist |
 | Aktivitas | Timeline siapa menambahkan hadiah, mengklaim, berkomentar, atau membuat polling |
@@ -33,7 +33,7 @@ Project Firebase yang dipakai: **`gifty-haikal`**
 | Jelajahi wishlist publik | Lihat wishlist dengan privasi Public milik pengguna lain dari tombol kompas di profil |
 | Kolaborator | Wishlist bisa dibagikan & diakses kolaborator, dikelola dari layar Kolaborator |
 | Komentar | Diskusi di dalam wishlist, tersimpan di Firestore lengkap dengan nama penulis |
-| Polling | Buat polling dengan memilih hadiah dari daftar item; setelah semua memilih, tutup voting, lalu tandai hadiah pemenang sudah dibeli untuk menyelesaikan polling |
+| Polling | Satu polling per wishlist, dibuat dengan memilih hadiah dari daftar item; setelah semua memilih, tutup voting, lalu tandai hadiah pemenang sudah dibeli untuk menyelesaikan polling |
 | Edit wishlist | Ubah judul, tanggal, kategori, dan deskripsi dari menu wishlist |
 | Tandai selesai | Tutup wishlist yang sudah selesai, bisa dibuka lagi |
 | Hitung mundur | Label "3 hari lagi", "Hari ini", "Lewat" di kartu dan halaman detail |

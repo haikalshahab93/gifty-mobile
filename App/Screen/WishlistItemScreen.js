@@ -30,6 +30,8 @@ import {
   unclaimItem,
   addComment,
   getComments,
+  deleteWishlistComment,
+  deleteItemComment,
   getActivity,
   ensureInviteCode,
   getMyProfile,
@@ -47,7 +49,14 @@ import Badge from '../Components/ui/Badge';
 import Field from '../Components/ui/Field';
 import EmptyState from '../Components/ui/EmptyState';
 import { radius, spacing } from '../Utils/theme';
-import { countdownLabel, formatDateID, formatRupiah, parseNumber, toMillis } from '../Utils/format';
+import {
+  countdownLabel,
+  formatDateID,
+  formatRupiah,
+  isItemEditable,
+  parseNumber,
+  toMillis,
+} from '../Utils/format';
 
 const SORTS = [
   { key: 'newest', label: 'Terbaru', icon: 'time-outline' },
@@ -249,7 +258,13 @@ const WishlistItemScreen = () => {
     navigation.navigate('CreateItem-Wishlist', { wishlistId });
   };
 
-  const handleDeleteItem = async (item) => {
+  const handleEditItem = (item) => {
+    if (!item) return;
+    setSheetItem(null);
+    navigation.navigate('CreateItem-Wishlist', { wishlistId, item });
+  };
+
+  const deleteItemNow = async (item) => {
     setBusyItemId(item.id);
     try {
       await deleteItemWishlist(wishlistId, item.id);
@@ -262,7 +277,59 @@ const WishlistItemScreen = () => {
     }
   };
 
+  const handleDeleteItem = (item) => {
+    if (!item) return;
+    Alert.alert(
+      'Hapus hadiah?',
+      `"${item.name || 'Hadiah'}" akan dihapus dari wishlist.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Hapus', style: 'destructive', onPress: () => deleteItemNow(item) },
+      ]
+    );
+  };
+
+  const handleDeleteComment = (comment) => {
+    if (!comment) return;
+    Alert.alert('Hapus komentar?', 'Komentar ini akan dihapus untuk semua orang.', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteWishlistComment(wishlistId, comment.id);
+            setComments((prev) => prev.filter((entry) => entry.id !== comment.id));
+          } catch (error) {
+            console.error('Failed to delete comment:', error);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleDeleteItemComment = (comment) => {
+    if (!comment || !sheetItem || !sheetItem.id) return;
+    const itemId = sheetItem.id;
+    Alert.alert('Hapus komentar?', 'Komentar ini akan dihapus untuk semua orang.', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteItemComment(wishlistId, itemId, comment.id);
+            setItemComments((prev) => prev.filter((entry) => entry.id !== comment.id));
+          } catch (error) {
+            console.error('Failed to delete item comment:', error);
+          }
+        },
+      },
+    ]);
+  };
+
   const openPollModal = () => {
+    if (polls.length > 0) return;
     setPollError('');
     setPollModalVisible(true);
   };
@@ -280,6 +347,10 @@ const WishlistItemScreen = () => {
   };
 
   const handleSavePoll = async () => {
+    if (polls.length > 0) {
+      setPollError('Setiap wishlist hanya punya satu polling.');
+      return;
+    }
     const chosen = items
       .filter((item) => pollPickIds.includes(item.id))
       .map((item) => item.name)
@@ -298,7 +369,11 @@ const WishlistItemScreen = () => {
       await fetchPolls();
     } catch (error) {
       console.error('Failed to save poll:', error);
-      setPollError('Gagal menyimpan polling. Coba lagi.');
+      const msg = error && error.message ? error.message : '';
+      setPollError(
+        msg.indexOf('satu polling') !== -1 ? msg : 'Gagal menyimpan polling. Coba lagi.'
+      );
+      await fetchPolls();
     } finally {
       setSavingPoll(false);
     }
@@ -865,12 +940,14 @@ const WishlistItemScreen = () => {
             onPress={handleShare}
             style={styles.actionButton}
           />
-          <TouchableOpacity
-            onPress={openPollModal}
-            style={[styles.iconAction, { backgroundColor: theme.accentSoft }]}
-          >
-            <Icon name="stats-chart-outline" size={18} color={theme.accent} />
-          </TouchableOpacity>
+          {polls.length === 0 ? (
+            <TouchableOpacity
+              onPress={openPollModal}
+              style={[styles.iconAction, { backgroundColor: theme.accentSoft }]}
+            >
+              <Icon name="stats-chart-outline" size={18} color={theme.accent} />
+            </TouchableOpacity>
+          ) : null}
         </View>
       </Card>
 
@@ -1111,14 +1188,20 @@ const WishlistItemScreen = () => {
           polls.map(renderPoll)
         )}
 
-        <Button
-          compact
-          variant="secondary"
-          title="Buat polling baru"
-          icon="add"
-          onPress={openPollModal}
-          style={styles.pollButton}
-        />
+        {polls.length === 0 ? (
+          <Button
+            compact
+            variant="secondary"
+            title="Buat polling"
+            icon="add"
+            onPress={openPollModal}
+            style={styles.pollButton}
+          />
+        ) : (
+          <Text style={[styles.noComments, { color: theme.subtitle }]}>
+            Polling hanya bisa dibuat sekali per wishlist.
+          </Text>
+        )}
       </Card>
 
       <Card style={styles.commentsSection}>
@@ -1147,6 +1230,14 @@ const WishlistItemScreen = () => {
                 </Text>
                 <Text style={[styles.commentText, { color: theme.text }]}>{comment.text}</Text>
               </View>
+              {myProfile && comment.userId && comment.userId === myProfile.userId ? (
+                <TouchableOpacity
+                  onPress={() => handleDeleteComment(comment)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Icon name="trash-outline" size={15} color={theme.muted} />
+                </TouchableOpacity>
+              ) : null}
             </View>
           ))
         )}
@@ -1330,6 +1421,14 @@ const WishlistItemScreen = () => {
                             {comment.text}
                           </Text>
                         </View>
+                        {myProfile && comment.userId && comment.userId === myProfile.userId ? (
+                          <TouchableOpacity
+                            onPress={() => handleDeleteItemComment(comment)}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <Icon name="trash-outline" size={15} color={theme.muted} />
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
                     ))
                   )}
@@ -1385,6 +1484,20 @@ const WishlistItemScreen = () => {
                     style={styles.sheetAction}
                   />
                 ) : null}
+
+                {isItemEditable(sheetItem) ? (
+                  <Button
+                    variant="secondary"
+                    title="Edit item"
+                    icon="create-outline"
+                    onPress={() => handleEditItem(sheetItem)}
+                    style={styles.sheetAction}
+                  />
+                ) : (
+                  <Text style={[styles.sheetSubtitle, { color: theme.subtitle }]}>
+                    Edit ditutup. Hadiah hanya bisa diubah dalam 1 jam setelah dibuat.
+                  </Text>
+                )}
 
                 <Button
                   variant="danger"

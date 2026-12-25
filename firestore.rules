@@ -30,7 +30,15 @@ service cloud.firestore {
 
       match /items/{itemId} {
         allow read: if isSignedIn();
-        allow create, update, delete: if isSignedIn();
+        allow create, delete: if isSignedIn();
+        // Klaim hadiah boleh kapan saja. Perubahan isi hadiah hanya dalam 1 jam
+        // setelah item dibuat.
+        allow update: if isSignedIn() && (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['claimedBy', 'claimedByName', 'claimedAt']) ||
+          (resource.data.createdAt is timestamp &&
+           request.time < resource.data.createdAt + duration.value(1, 'h'))
+        );
 
         match /comments/{commentId} {
           allow read: if isSignedIn();

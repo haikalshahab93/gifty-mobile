@@ -65,6 +65,17 @@ export const toMillis = (value) => {
   return date ? date.getTime() : 0;
 };
 
+// Batas edit hadiah: 1 jam setelah item dibuat.
+export const ITEM_EDIT_WINDOW_MS = 60 * 60 * 1000;
+
+export const itemEditRemainingMs = (item) => {
+  const created = toMillis(item && item.createdAt);
+  if (!created) return 0;
+  return created + ITEM_EDIT_WINDOW_MS - Date.now();
+};
+
+export const isItemEditable = (item) => itemEditRemainingMs(item) > 0;
+
 export const daysUntil = (input) => {
   const date = parseDate(input);
   if (!date) return null;

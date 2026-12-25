@@ -22,6 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, getFirebaseAuth } from '../Config/firebase';
+import { ITEM_EDIT_WINDOW_MS, toMillis } from '../Utils/format';
 
 const getCurrentUid = async () => {
   const auth = getFirebaseAuth();
@@ -291,6 +292,34 @@ export const createItemWishlist = async (productLink, itemName, price, detail, w
   } catch (error) {
     console.error('Failed to create item wishlist:', error);
     throw new Error('Failed to create item wishlist');
+  }
+};
+
+export const updateItemWishlist = async (wishlistId, itemId, payload = {}) => {
+  try {
+    const ref = doc(db, 'wishlists', wishlistId, 'items', itemId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('ITEM_NOT_FOUND');
+    const created = toMillis(snap.data().createdAt);
+    if (!created || Date.now() >= created + ITEM_EDIT_WINDOW_MS) {
+      throw new Error('ITEM_EDIT_EXPIRED');
+    }
+    const clean = { updatedAt: serverTimestamp() };
+    if (payload.name !== undefined) clean.name = String(payload.name).trim() || 'Hadiah';
+    if (payload.details !== undefined) clean.details = payload.details || '';
+    if (payload.price !== undefined) clean.price = parseFloat(payload.price) || 0;
+    if (payload.targetPrice !== undefined) clean.targetPrice = payload.targetPrice ? parseFloat(payload.targetPrice) : null;
+    if (payload.link !== undefined) clean.link = payload.link || '';
+    if (payload.image !== undefined) clean.image = payload.image || '';
+    await updateDoc(ref, clean);
+    await logActivity(wishlistId, 'item', `mengubah hadiah "${clean.name || 'hadiah'}"`);
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to update item:', error);
+    if (error && (error.message === 'ITEM_EDIT_EXPIRED' || error.message === 'ITEM_NOT_FOUND')) {
+      throw error;
+    }
+    throw new Error('Failed to update item');
   }
 };
 
@@ -821,6 +850,28 @@ export const getItemComments = async (wishlistId, itemId) => {
   }
 };
 
+export const deleteItemComment = async (wishlistId, itemId, commentId) => {
+  try {
+    await deleteDoc(
+      doc(db, 'wishlists', wishlistId, 'items', itemId, 'comments', commentId)
+    );
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to delete item comment:', error);
+    throw new Error('Failed to delete item comment');
+  }
+};
+
+export const deleteWishlistComment = async (wishlistId, commentId) => {
+  try {
+    await deleteDoc(doc(db, 'wishlists', wishlistId, 'comments', commentId));
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to delete comment:', error);
+    throw new Error('Failed to delete comment');
+  }
+};
+
 /* ------------------------------------------------------------------ *
  * Wishlist publik (jelajahi)
  * ------------------------------------------------------------------ */
@@ -871,6 +922,8 @@ export const createPoll = async (wishlistId, title, options) => {
       .filter((option) => option.text !== '');
     if (!title || !title.trim()) throw new Error('Judul polling kosong');
     if (cleanOptions.length < 2) throw new Error('Isi minimal dua opsi');
+    const existing = await getDocs(collection(db, 'wishlists', wishlistId, 'polls'));
+    if (!existing.empty) throw new Error('POLL_EXISTS');
     const docRef = await addDoc(collection(db, 'wishlists', wishlistId, 'polls'), {
       title: title.trim(),
       options: cleanOptions,
@@ -882,6 +935,9 @@ export const createPoll = async (wishlistId, title, options) => {
     return { success: true, data: { id: docRef.id } };
   } catch (error) {
     console.error('Failed to create poll:', error);
+    if (error && error.message === 'POLL_EXISTS') {
+      throw new Error('Setiap wishlist hanya punya satu polling.');
+    }
     throw new Error('Failed to create poll: ' + error.message);
   }
 };
